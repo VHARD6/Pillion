@@ -776,6 +776,28 @@ object OfflineNavEngine {
             if (local.isNotEmpty()) {
                 return rankAndFormat(local, biasLat, biasLon, limit)
             }
+
+            // Token fallback within the SAME 50 km local box (e.g. "mes mukunddas lohia college" -> "mes college", "mes")
+            val words = q.split(Regex("\\s+")).filter { it.length >= 2 }
+            if (words.size >= 2) {
+                val subQueries = linkedSetOf(
+                    "${words.first()} ${words.last()}",
+                    words.take(2).joinToString(" "),
+                    words.first()
+                )
+                val tokenHits = mutableListOf<PlaceCandidate>()
+                for (sq in subQueries) {
+                    val hits = queryArcGisAndPhoton(sq, biasLat, biasLon, minLat, minLon, maxLat, maxLon, fetchLimit = 6)
+                    for (h in hits) {
+                        val dup = tokenHits.any { kotlin.math.abs(it.lat - h.lat) < 0.0005 && kotlin.math.abs(it.lon - h.lon) < 0.0005 }
+                        if (!dup) tokenHits += h
+                    }
+                    if (tokenHits.size >= limit) break
+                }
+                if (tokenHits.isNotEmpty()) {
+                    return rankAndFormat(tokenHits, biasLat, biasLon, limit)
+                }
+            }
         }
 
         val indiaWide = queryArcGisAndPhoton(
