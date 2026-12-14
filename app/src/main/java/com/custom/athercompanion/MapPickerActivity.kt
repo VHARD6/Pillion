@@ -52,7 +52,11 @@ class MapPickerActivity : Activity() {
     private lateinit var mapView: SlippyMapView
     private lateinit var etSearch: EditText
     private lateinit var tvCoords: TextView
+    private lateinit var suggestionsBox: LinearLayout
     private var selectedLabel: String = ""
+    private val searchHandler = Handler(Looper.getMainLooper())
+    private var pendingSearchRunnable: Runnable? = null
+    private val searchSeq = java.util.concurrent.atomic.AtomicInteger(0)
 
     @SuppressLint("MissingPermission")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,7 +78,10 @@ class MapPickerActivity : Activity() {
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         )
 
-        // Top search bar
+        // Top search bar + live suggestions container
+        val topContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -86,7 +93,7 @@ class MapPickerActivity : Activity() {
             elevation = 6 * dp
         }
         etSearch = EditText(this).apply {
-            hint = "Search society, gate, or street..."
+            hint = "Search society, college, or street..."
             setSingleLine(true)
             imeOptions = EditorInfo.IME_ACTION_SEARCH
             textSize = 14f
@@ -102,6 +109,21 @@ class MapPickerActivity : Activity() {
                     false
                 }
             }
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    val q = s?.toString()?.trim().orEmpty()
+                    pendingSearchRunnable?.let { searchHandler.removeCallbacks(it) }
+                    if (q.length < 2) {
+                        suggestionsBox.visibility = View.GONE
+                        return
+                    }
+                    val r = Runnable { fetchLiveSuggestions(q) }
+                    pendingSearchRunnable = r
+                    searchHandler.postDelayed(r, 350L)
+                }
+            })
         }
         val btnSearch = TextView(this).apply {
             text = "Find"
@@ -119,12 +141,31 @@ class MapPickerActivity : Activity() {
         topBar.addView(etSearch, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         topBar.addView(btnSearch, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
+        suggestionsBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = 14 * dp
+            }
+            elevation = 6 * dp
+            setPadding((12 * dp).toInt(), (4 * dp).toInt(), (12 * dp).toInt(), (4 * dp).toInt())
+        }
+
+        topContainer.addView(topBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        topContainer.addView(
+            suggestionsBox,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = (6 * dp).toInt()
+            }
+        )
+
         val topLp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.TOP
             val m = (12 * dp).toInt()
             setMargins(m, (16 * dp).toInt(), m, 0)
         }
-        root.addView(topBar, topLp)
+        root.addView(topContainer, topLp)
 
         // Right-side zoom & GPS controls
         val controlsCol = LinearLayout(this).apply {
@@ -274,16 +315,73 @@ class MapPickerActivity : Activity() {
         }
     }
 
+    private fun fetchLiveSuggestions(query: String) {
+        val seq = searchSeq.incrementAndGet()
+        val (biasLat, biasLon) = mapView.getCenterLatLon()
+        thread(name = "pillion-map-suggest", isDaemon = true) {
+            val candidates = OfflineNavEngine.searchCandidates(query, biasLat, biasLon, limit = 5)
+            runOnUiThread {
+                if (isFinishing || isDestroyed || seq != searchSeq.get()) return@runOnUiThread
+                renderSuggestions(candidates)
+            }
+        }
+    }
+
+    private fun renderSuggestions(candidates: List<OfflineNavEngine.PlaceCandidate>) {
+        suggestionsBox.removeAllViews()
+        if (candidates.isEmpty()) {
+            suggestionsBox.visibility = View.GONE
+            return
+        }
+        val dp = resources.displayMetrics.density
+        for ((idx, c) in candidates.withIndex()) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, (8 * dp).toInt(), 0, (8 * dp).toInt())
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { jumpToCandidate(c) }
+            }
+            val title = TextView(this).apply {
+                text = c.label
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#111418"))
+                maxLines = 1
+            }
+            val sub = TextView(this).apply {
+                text = c.detail
+                textSize = 11f
+                setTextColor(Color.parseColor("#636C7A"))
+                maxLines = 1
+            }
+            row.addView(title)
+            if (c.detail.isNotEmpty() && c.detail != c.label) {
+                row.addView(sub)
+            }
+            suggestionsBox.addView(row)
+            if (idx < candidates.lastIndex) {
+                val div = View(this).apply {
+                    setBackgroundColor(Color.parseColor("#EEF1F5"))
+                }
+                suggestionsBox.addView(div, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (1 * dp).toInt().coerceAtLeast(1)))
+            }
+        }
+        suggestionsBox.visibility = View.VISIBLE
+    }
+
     private fun performSearch() {
         val query = etSearch.text.toString().trim()
         if (query.isEmpty()) return
         hideKeyboard()
+        suggestionsBox.visibility = View.GONE
+        val seq = searchSeq.incrementAndGet()
         val (biasLat, biasLon) = mapView.getCenterLatLon()
         tvCoords.text = "Searching '$query'..."
         thread(name = "pillion-map-search", isDaemon = true) {
             val candidates = OfflineNavEngine.searchCandidates(query, biasLat, biasLon, limit = 5)
             runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (isFinishing || isDestroyed || seq != searchSeq.get()) return@runOnUiThread
                 if (candidates.isEmpty()) {
                     tvCoords.text = "No matches for '$query' — pan map manually"
                     Toast.makeText(this, "No matches found; pan map to drop pin", Toast.LENGTH_SHORT).show()
@@ -306,7 +404,9 @@ class MapPickerActivity : Activity() {
     }
 
     private fun jumpToCandidate(c: OfflineNavEngine.PlaceCandidate) {
-        selectedLabel = c.label
+        suggestionsBox.visibility = View.GONE
+        hideKeyboard()
+        selectedLabel = c.label.substringBefore(" (").trim()
         mapView.setCenter(c.lat, c.lon, 17)
     }
 
@@ -326,14 +426,17 @@ class MapPickerActivity : Activity() {
         private val onCenterChanged: (Double, Double) -> Unit
     ) : View(context) {
 
-        private var zoom = initZoom.coerceIn(11, 19)
-        private var centerLat = MapTileMath.clampLat(initLat)
-        private var centerLon = MapTileMath.wrapLon(initLon)
+        private var zoom = initZoom.coerceIn(5, 19)
+        private var centerLat = MapTileMath.clampIndiaLat(initLat)
+        private var centerLon = MapTileMath.clampIndiaLon(initLon)
 
         private val mainHandler = Handler(Looper.getMainLooper())
-        private val executor = Executors.newFixedThreadPool(2)
+        private val executor = Executors.newFixedThreadPool(4)
         private val inFlight = ConcurrentHashMap.newKeySet<String>()
         private val tileCache = LruCache<String, Bitmap>(64)
+        private val srcRect = android.graphics.Rect()
+        private val dstRect = android.graphics.RectF()
+        private val filterPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
         private val bgPaint = Paint().apply { color = Color.parseColor("#E9EEF4") }
         private val gridPaint = Paint().apply {
@@ -392,15 +495,15 @@ class MapPickerActivity : Activity() {
         fun getCenterLatLon(): Pair<Double, Double> = centerLat to centerLon
 
         fun setCenter(lat: Double, lon: Double, newZoom: Int = zoom) {
-            zoom = newZoom.coerceIn(11, 19)
-            centerLat = MapTileMath.clampLat(lat)
-            centerLon = MapTileMath.wrapLon(lon)
+            zoom = newZoom.coerceIn(5, 19)
+            centerLat = MapTileMath.clampIndiaLat(lat)
+            centerLon = MapTileMath.clampIndiaLon(lon)
             onCenterChanged(centerLat, centerLon)
             invalidate()
         }
 
         fun zoomBy(delta: Int) {
-            val next = (zoom + delta).coerceIn(11, 19)
+            val next = (zoom + delta).coerceIn(5, 19)
             if (next != zoom) {
                 zoom = next
                 invalidate()
@@ -427,8 +530,8 @@ class MapPickerActivity : Activity() {
                         val dy = (event.y - lastTouchY).toDouble()
                         val (wx, wy) = MapTileMath.latLonToWorldPixel(centerLat, centerLon, zoom)
                         val (nLat, nLon) = MapTileMath.worldPixelToLatLon(wx - dx, wy - dy, zoom)
-                        centerLat = nLat
-                        centerLon = nLon
+                        centerLat = MapTileMath.clampIndiaLat(nLat)
+                        centerLon = MapTileMath.clampIndiaLon(nLon)
                         onCenterChanged(centerLat, centerLon)
                         invalidate()
                     }
@@ -466,8 +569,20 @@ class MapPickerActivity : Activity() {
                     if (bmp != null && !bmp.isRecycled) {
                         canvas.drawBitmap(bmp, screenX, screenY, null)
                     } else {
-                        canvas.drawLine(screenX, screenY, screenX + MapTileMath.TILE_SIZE, screenY, gridPaint)
-                        canvas.drawLine(screenX, screenY, screenX, screenY + MapTileMath.TILE_SIZE, gridPaint)
+                        val parentBmp = if (zoom > 5) {
+                            tileCache.get("${zoom - 1}/${wrappedTx shr 1}/${ty shr 1}")
+                        } else null
+                        if (parentBmp != null && !parentBmp.isRecycled) {
+                            val half = MapTileMath.TILE_SIZE / 2
+                            val sx = (wrappedTx and 1) * half
+                            val sy = (ty and 1) * half
+                            srcRect.set(sx, sy, sx + half, sy + half)
+                            dstRect.set(screenX, screenY, screenX + MapTileMath.TILE_SIZE, screenY + MapTileMath.TILE_SIZE)
+                            canvas.drawBitmap(parentBmp, srcRect, dstRect, filterPaint)
+                        } else {
+                            canvas.drawLine(screenX, screenY, screenX + MapTileMath.TILE_SIZE, screenY, gridPaint)
+                            canvas.drawLine(screenX, screenY, screenX, screenY + MapTileMath.TILE_SIZE, gridPaint)
+                        }
                         requestTile(key, zoom, wrappedTx, ty)
                     }
                 }
@@ -491,8 +606,8 @@ class MapPickerActivity : Activity() {
                         val url = MapTileMath.tileUrl(z, x, y)
                         conn = (URL(url).openConnection() as HttpURLConnection).apply {
                             setRequestProperty("User-Agent", "Pillion-Android/2.0")
-                            connectTimeout = 5000
-                            readTimeout = 5000
+                            connectTimeout = 3500
+                            readTimeout = 3500
                         }
                         if (conn.responseCode == 200) {
                             val opts = BitmapFactory.Options().apply {

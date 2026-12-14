@@ -16,8 +16,16 @@ object MapTileMath {
     const val TILE_SIZE = 256
     private const val MIN_LAT = -85.05112878
     private const val MAX_LAT = 85.05112878
+    const val INDIA_MIN_LAT = 6.5
+    const val INDIA_MAX_LAT = 37.5
+    const val INDIA_MIN_LON = 68.0
+    const val INDIA_MAX_LON = 97.5
 
     fun clampLat(lat: Double): Double = lat.coerceIn(MIN_LAT, MAX_LAT)
+
+    fun clampIndiaLat(lat: Double): Double = lat.coerceIn(INDIA_MIN_LAT, INDIA_MAX_LAT)
+
+    fun clampIndiaLon(lon: Double): Double = lon.coerceIn(INDIA_MIN_LON, INDIA_MAX_LON)
 
     fun wrapLon(lon: Double): Double {
         var x = ((lon + 180.0) % 360.0 + 360.0) % 360.0 - 180.0

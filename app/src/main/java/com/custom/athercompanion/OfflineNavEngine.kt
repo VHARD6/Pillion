@@ -766,16 +766,16 @@ object OfflineNavEngine {
         val results = mutableListOf<PlaceCandidate>()
         val encoded = URLEncoder.encode(q, "UTF-8")
 
-        // 1. ArcGIS World Geocoder (rich POI/society/gate coverage)
+        // 1. ArcGIS World Geocoder (rich POI/society/gate coverage, India-only)
         try {
             val locParam = if (biasLat != null && biasLon != null) "&location=$biasLon,$biasLat" else ""
-            val url = "https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?SingleLine=$encoded$locParam&outFields=Place_addr,City,Region,Country&f=json&maxLocations=$limit"
+            val url = "https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?SingleLine=$encoded$locParam&countryCode=IND&outFields=Place_addr,City,Region&f=json&maxLocations=$limit"
             var conn: HttpURLConnection? = null
             val body = try {
                 conn = (URL(url).openConnection() as HttpURLConnection).apply {
                     setRequestProperty("User-Agent", "Pillion-Android/2.0")
-                    connectTimeout = 6000
-                    readTimeout = 6000
+                    connectTimeout = 4500
+                    readTimeout = 4500
                 }
                 conn.inputStream.bufferedReader().readText()
             } finally {
@@ -798,7 +798,11 @@ object OfflineNavEngine {
                         .distinct()
                         .joinToString(", ")
                         .ifEmpty { addr }
-                    if (lat.isFinite() && lon.isFinite() && addr.isNotEmpty()) {
+                    if (lat.isFinite() && lon.isFinite() &&
+                        lat in MapTileMath.INDIA_MIN_LAT..MapTileMath.INDIA_MAX_LAT &&
+                        lon in MapTileMath.INDIA_MIN_LON..MapTileMath.INDIA_MAX_LON &&
+                        addr.isNotEmpty()
+                    ) {
                         val label = addr.substringBefore(",").take(28).trim().ifEmpty { addr.take(28) }
                         results += PlaceCandidate(label, fullDetail, lat, lon)
                     }
@@ -807,15 +811,16 @@ object OfflineNavEngine {
         } catch (_: Exception) {
         }
 
-        // 2. Photon (OSM) fallback / supplement
+        // 2. Photon (OSM) fallback / supplement (India bbox)
         try {
             val bias = if (biasLat != null && biasLon != null) "&lat=$biasLat&lon=$biasLon" else ""
+            val bbox = "&bbox=${MapTileMath.INDIA_MIN_LON},${MapTileMath.INDIA_MIN_LAT},${MapTileMath.INDIA_MAX_LON},${MapTileMath.INDIA_MAX_LAT}"
             var conn: HttpURLConnection? = null
             val body = try {
-                conn = (URL("https://photon.komoot.io/api/?q=$encoded$bias&limit=$limit").openConnection() as HttpURLConnection).apply {
+                conn = (URL("https://photon.komoot.io/api/?q=$encoded$bias$bbox&limit=$limit").openConnection() as HttpURLConnection).apply {
                     setRequestProperty("User-Agent", "Pillion-Android/2.0")
-                    connectTimeout = 6000
-                    readTimeout = 6000
+                    connectTimeout = 4500
+                    readTimeout = 4500
                 }
                 conn.inputStream.bufferedReader().readText()
             } finally {
@@ -830,6 +835,8 @@ object OfflineNavEngine {
                     val lon = coords.optDouble(0, Double.NaN)
                     val lat = coords.optDouble(1, Double.NaN)
                     if (!lat.isFinite() || !lon.isFinite()) continue
+                    if (lat !in MapTileMath.INDIA_MIN_LAT..MapTileMath.INDIA_MAX_LAT ||
+                        lon !in MapTileMath.INDIA_MIN_LON..MapTileMath.INDIA_MAX_LON) continue
                     val props = f.optJSONObject("properties")
                     val name = props?.optString("name", "")?.trim().orEmpty()
                     val street = props?.optString("street", "")?.trim().orEmpty()
