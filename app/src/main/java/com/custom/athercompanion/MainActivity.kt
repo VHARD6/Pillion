@@ -237,12 +237,12 @@ class MainActivity : Activity() {
         }
 
         val syncWaLabel = {
-            val on = prefs.getBoolean("wa_music_fallback", true)
+            val on = prefs.getBoolean("wa_music_fallback", false)
             btnWaFallback.text = if (on) "WA→Music: On" else "WA→Music: Off"
         }
         syncWaLabel()
         btnWaFallback.setOnClickListener {
-            val next = !prefs.getBoolean("wa_music_fallback", true)
+            val next = !prefs.getBoolean("wa_music_fallback", false)
             prefs.edit().putBoolean("wa_music_fallback", next).apply()
             syncWaLabel()
         }

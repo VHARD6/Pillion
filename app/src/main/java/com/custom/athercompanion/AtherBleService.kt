@@ -727,8 +727,35 @@ class AtherBleService : Service() {
                     dispatchMediaKey(audio, KeyEvent.KEYCODE_MEDIA_NEXT)
                 }
             }
-            AtherBleProtocol.RX_VOL_UP -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, 0)
-            AtherBleProtocol.RX_VOL_DOWN -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, 0)
+            AtherBleProtocol.RX_VOL_UP -> {
+                val stream = if (audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION) {
+                    AudioManager.STREAM_VOICE_CALL
+                } else {
+                    AudioManager.STREAM_MUSIC
+                }
+                audio.adjustStreamVolume(stream, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+            }
+            AtherBleProtocol.RX_VOL_DOWN -> {
+                val stream = if (audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION) {
+                    AudioManager.STREAM_VOICE_CALL
+                } else {
+                    AudioManager.STREAM_MUSIC
+                }
+                audio.adjustStreamVolume(stream, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+            }
+            10 -> {
+                audio.isMicrophoneMute = true
+                log("Mic muted (cmd=10)")
+            }
+            11 -> {
+                audio.isMicrophoneMute = false
+                log("Mic unmuted (cmd=11)")
+            }
+            12, 13 -> {
+                val nextMute = !audio.isMicrophoneMute
+                audio.isMicrophoneMute = nextMute
+                log("Mic ${if (nextMute) "muted" else "unmuted"} (cmd=$cmd)")
+            }
             AtherBleProtocol.RX_CALL_ANSWER -> {
                 try {
                     telecom?.acceptRingingCall()

@@ -220,7 +220,7 @@ class AtherNotificationListener : NotificationListenerService() {
 
         AtherBleService.log("WhatsApp [${parsed.packageName}] -> ${parsed.sender}")
         svc.enqueue(4, AtherBleProtocol.buildWhatsappAlertData(parsed.sender, parsed.message, parsed.packageName))
-        val waFallback = getSharedPreferences("ather_companion", MODE_PRIVATE).getBoolean("wa_music_fallback", true)
+        val waFallback = getSharedPreferences("ather_companion", MODE_PRIVATE).getBoolean("wa_music_fallback", false)
         if (waFallback && !OfflineNavEngine.isNavBannerOverrideActive) {
             val preview = DashFormatter.formatMediaTitle("WA: ${parsed.sender}", 24)
             if (preview.isNotEmpty()) {
