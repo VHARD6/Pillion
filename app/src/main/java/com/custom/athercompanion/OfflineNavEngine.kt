@@ -377,7 +377,9 @@ object OfflineNavEngine {
         AtherBleService.log("Nav started ($destLabel): ${route.steps.size} steps, ${route.polyline.size} pts. You can close Maps!")
     }
 
-    fun stopNavigation(sendClearPacket: Boolean = true) {
+    fun stopNavigation() = stopNavigationInternal(sendClearPacket = true)
+
+    private fun stopNavigationInternal(sendClearPacket: Boolean) {
         val wasNavigating = synchronized(stateLock) {
             currentInstruction = ""
             currentSummary = ""
@@ -491,7 +493,7 @@ object OfflineNavEngine {
                     }
                 }, 6000L)
             }
-            stopNavigation(sendClearPacket = false)
+            stopNavigationInternal(sendClearPacket = false)
             return
         }
         var rerouteTarget: Triple<Long, Double, Double>? = null
