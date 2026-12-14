@@ -338,8 +338,16 @@ object OfflineNavEngine {
         mainHandler.post {
             val active = synchronized(stateLock) { isNavigating && gen == routeGeneration }
             if (!active) return@post
+            val svc = AtherBleService.instance
+            if (svc != null && AtherBleService.isScooterConnected) {
+                val initData = org.json.JSONObject().apply {
+                    put("i", 0)
+                    put("state", 1)
+                }
+                svc.enqueue(6, initData)
+            }
             try {
-                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2500L, 5f, locationListener, Looper.getMainLooper())
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 2f, locationListener, Looper.getMainLooper())
             } catch (_: Exception) {
             }
             try {
@@ -367,7 +375,11 @@ object OfflineNavEngine {
                 RideHistoryStore.recordRide(svc, activeDestLabel, rideTotalDistM, durMin)
             }
             if (svc != null && AtherBleService.isScooterConnected) {
-                svc.enqueue(6, AtherBleProtocol.buildTbtData(17, 0, 0, 0, 0))
+                val stopData = org.json.JSONObject().apply {
+                    put("i", 0)
+                    put("state", 0)
+                }
+                svc.enqueue(6, stopData)
                 if (hadBanner) {
                     AtherNotificationListener.syncCurrentMedia()
                 }
@@ -377,7 +389,19 @@ object OfflineNavEngine {
         notifyUi()
     }
 
+    @Volatile
+    private var lastGpsFixAtMs = 0L
+
     private fun updateProgress(loc: Location) {
+        val now = System.currentTimeMillis()
+        if (loc.provider == LocationManager.GPS_PROVIDER) {
+            lastGpsFixAtMs = now
+        } else if (loc.provider == LocationManager.NETWORK_PROVIDER && now - lastGpsFixAtMs < 10_000L) {
+            // Ignore noisy cell/Wi-Fi jumps when fresh GPS fixes are arriving
+            return
+        }
+        val accOk = !loc.hasAccuracy() || loc.accuracy <= 40f
+
         val gen: Long
         val snapshotSteps: List<NavStep>
         val snapshotPolyline: List<LatLon>
@@ -385,13 +409,24 @@ object OfflineNavEngine {
         synchronized(stateLock) {
             if (!isNavigating || steps.isEmpty()) return
             var idx = stepIdx
-            val result = FloatArray(1)
-            while (idx < steps.size - 1) {
-                val nextStep = steps[idx + 1]
-                Location.distanceBetween(loc.latitude, loc.longitude, nextStep.lat, nextStep.lon, result)
-                if (result[0] < 25f) {
-                    idx++
-                } else {
+            if (accOk) {
+                val r1 = FloatArray(1)
+                val r2 = FloatArray(1)
+                while (idx < steps.size - 1) {
+                    val nextStep = steps[idx + 1]
+                    Location.distanceBetween(loc.latitude, loc.longitude, nextStep.lat, nextStep.lon, r1)
+                    if (r1[0] < 35f) {
+                        idx++
+                        continue
+                    }
+                    if (idx + 2 < steps.size && r1[0] < 90f) {
+                        val afterStep = steps[idx + 2]
+                        Location.distanceBetween(loc.latitude, loc.longitude, afterStep.lat, afterStep.lon, r2)
+                        if (r2[0] < r1[0]) {
+                            idx++
+                            continue
+                        }
+                    }
                     break
                 }
             }
@@ -421,13 +456,15 @@ object OfflineNavEngine {
         }
         val etaMin = ceil(remSec / 60.0).toInt().coerceAtLeast(1)
 
-        if (currentIdx == snapshotSteps.size - 1 && distToTurn < 20) {
+        if (currentIdx == snapshotSteps.size - 1 && distToTurn < 25) {
             AtherBleService.log("Nav: Arrived at destination!")
+            val svc = AtherBleService.instance
+            if (svc != null && AtherBleService.isScooterConnected) {
+                svc.enqueue(6, AtherBleProtocol.buildTbtData(2, 0, 0, 0, 0))
+            }
             stopNavigation()
             return
         }
-
-        val now = System.currentTimeMillis()
         var rerouteTarget: Triple<Long, Double, Double>? = null
         var rerouteLabel = ""
         val reroutingActive: Boolean
@@ -755,16 +792,31 @@ object OfflineNavEngine {
     }
 
     private fun mapOsrmManeuver(type: String, mod: String): Int = when {
-        type == "arrive" -> 17
-        type == "roundabout" || type == "rotary" || type == "exit roundabout" -> 18
-        mod == "uturn" -> 9
-        mod == "sharp left" -> 23
-        mod == "sharp right" -> 24
-        mod == "slight left" -> 19
-        mod == "slight right" -> 20
+        type == "arrive" -> 2
+        type == "roundabout" || type == "rotary" || type == "exit roundabout" -> when {
+            mod.contains("left") -> 13
+            mod.contains("right") -> 14
+            else -> 12
+        }
+        type == "fork" -> when {
+            mod.contains("left") -> 21
+            mod.contains("right") -> 22
+            else -> 9
+        }
+        type == "off ramp" || type == "on ramp" -> when {
+            mod.contains("left") -> 23
+            mod.contains("right") -> 24
+            else -> 9
+        }
+        type == "merge" -> 25
+        mod == "uturn" -> 15
+        mod == "sharp left" -> 19
+        mod == "sharp right" -> 20
+        mod == "slight left" -> 17
+        mod == "slight right" -> 18
         mod == "left" -> 10
         mod == "right" -> 11
-        else -> 15
+        else -> 9
     }
 
     /**
