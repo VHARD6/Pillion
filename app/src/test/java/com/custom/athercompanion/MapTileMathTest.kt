@@ -24,9 +24,9 @@ class MapTileMathTest {
     }
 
     @Test
-    fun tileUrl_formatsValidCartoVoyagerUrl() {
+    fun tileUrl_formatsValidOsmUrl() {
         val url = MapTileMath.tileUrl(15, 23100, 14650)
-        assertTrue(url.startsWith("https://a.basemaps.cartocdn.com/rastertiles/voyager/15/"))
+        assertTrue(url.startsWith("https://tile.openstreetmap.org/15/"))
         assertTrue(url.endsWith(".png"))
     }
 }

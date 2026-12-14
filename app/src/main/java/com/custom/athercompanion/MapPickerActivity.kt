@@ -333,13 +333,7 @@ class MapPickerActivity : Activity() {
         private val mainHandler = Handler(Looper.getMainLooper())
         private val executor = Executors.newFixedThreadPool(2)
         private val inFlight = ConcurrentHashMap.newKeySet<String>()
-        private val tileCache = object : LruCache<String, Bitmap>(16) {
-            override fun entryRemoved(evicted: Boolean, key: String, oldValue: Bitmap, newValue: Bitmap?) {
-                if (evicted && !oldValue.isRecycled) {
-                    oldValue.recycle()
-                }
-            }
-        }
+        private val tileCache = LruCache<String, Bitmap>(64)
 
         private val bgPaint = Paint().apply { color = Color.parseColor("#E9EEF4") }
         private val gridPaint = Paint().apply {
@@ -362,6 +356,38 @@ class MapPickerActivity : Activity() {
 
         private var lastTouchX = 0f
         private var lastTouchY = 0f
+        private var scaleAccum = 1f
+
+        private val scaleDetector = android.view.ScaleGestureDetector(
+            context,
+            object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScale(detector: android.view.ScaleGestureDetector): Boolean {
+                    scaleAccum *= detector.scaleFactor
+                    if (scaleAccum >= 1.35f) {
+                        zoomBy(1)
+                        scaleAccum = 1f
+                    } else if (scaleAccum <= 0.72f) {
+                        zoomBy(-1)
+                        scaleAccum = 1f
+                    }
+                    return true
+                }
+
+                override fun onScaleEnd(detector: android.view.ScaleGestureDetector) {
+                    scaleAccum = 1f
+                }
+            }
+        )
+
+        private val gestureDetector = android.view.GestureDetector(
+            context,
+            object : android.view.GestureDetector.SimpleOnGestureListener() {
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    zoomBy(1)
+                    return true
+                }
+            }
+        )
 
         fun getCenterLatLon(): Pair<Double, Double> = centerLat to centerLon
 
@@ -387,6 +413,8 @@ class MapPickerActivity : Activity() {
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
+            scaleDetector.onTouchEvent(event)
+            gestureDetector.onTouchEvent(event)
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     lastTouchX = event.x
@@ -394,16 +422,18 @@ class MapPickerActivity : Activity() {
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = (event.x - lastTouchX).toDouble()
-                    val dy = (event.y - lastTouchY).toDouble()
+                    if (!scaleDetector.isInProgress && event.pointerCount == 1) {
+                        val dx = (event.x - lastTouchX).toDouble()
+                        val dy = (event.y - lastTouchY).toDouble()
+                        val (wx, wy) = MapTileMath.latLonToWorldPixel(centerLat, centerLon, zoom)
+                        val (nLat, nLon) = MapTileMath.worldPixelToLatLon(wx - dx, wy - dy, zoom)
+                        centerLat = nLat
+                        centerLon = nLon
+                        onCenterChanged(centerLat, centerLon)
+                        invalidate()
+                    }
                     lastTouchX = event.x
                     lastTouchY = event.y
-                    val (wx, wy) = MapTileMath.latLonToWorldPixel(centerLat, centerLon, zoom)
-                    val (nLat, nLon) = MapTileMath.worldPixelToLatLon(wx - dx, wy - dy, zoom)
-                    centerLat = nLat
-                    centerLon = nLon
-                    onCenterChanged(centerLat, centerLon)
-                    invalidate()
                     return true
                 }
             }

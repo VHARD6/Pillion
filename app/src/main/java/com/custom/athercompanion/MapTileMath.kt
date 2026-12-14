@@ -52,6 +52,6 @@ object MapTileMath {
         val count = 1 shl zoom
         val wx = wrapTileX(tx, zoom)
         val cy = ty.coerceIn(0, count - 1)
-        return "https://a.basemaps.cartocdn.com/rastertiles/voyager/$zoom/$wx/$cy.png"
+        return "https://tile.openstreetmap.org/$zoom/$wx/$cy.png"
     }
 }
