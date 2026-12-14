@@ -752,8 +752,9 @@ object OfflineNavEngine {
     }
 
     /**
-     * Searches ArcGIS and Photon for up to [limit] matching places biased near [biasLat],[biasLon].
-     * Runs synchronously on caller's background thread.
+     * Searches ArcGIS and Photon for up to [limit] matching places within India.
+     * Prioritizes a ~50 km local box around [biasLat],[biasLon] first so nearby
+     * Pune/city results are never crowded out by matches 1000+ km away.
      */
     fun searchCandidates(
         query: String,
@@ -763,13 +764,76 @@ object OfflineNavEngine {
     ): List<PlaceCandidate> {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
+
+        if (biasLat != null && biasLon != null) {
+            val delta = 0.45 // ~50 km radius
+            val minLat = MapTileMath.clampIndiaLat(biasLat - delta)
+            val maxLat = MapTileMath.clampIndiaLat(biasLat + delta)
+            val minLon = MapTileMath.clampIndiaLon(biasLon - delta)
+            val maxLon = MapTileMath.clampIndiaLon(biasLon + delta)
+
+            val local = queryArcGisAndPhoton(q, biasLat, biasLon, minLat, minLon, maxLat, maxLon, fetchLimit = 10)
+            if (local.isNotEmpty()) {
+                return rankAndFormat(local, biasLat, biasLon, limit)
+            }
+        }
+
+        val indiaWide = queryArcGisAndPhoton(
+            q,
+            biasLat,
+            biasLon,
+            MapTileMath.INDIA_MIN_LAT,
+            MapTileMath.INDIA_MIN_LON,
+            MapTileMath.INDIA_MAX_LAT,
+            MapTileMath.INDIA_MAX_LON,
+            fetchLimit = 10
+        )
+        return if (biasLat != null && biasLon != null) {
+            rankAndFormat(indiaWide, biasLat, biasLon, limit)
+        } else {
+            indiaWide.take(limit)
+        }
+    }
+
+    private fun rankAndFormat(
+        raw: List<PlaceCandidate>,
+        biasLat: Double,
+        biasLon: Double,
+        limit: Int
+    ): List<PlaceCandidate> {
+        fun distM(lat: Double, lon: Double): Float {
+            val out = FloatArray(1)
+            Location.distanceBetween(biasLat, biasLon, lat, lon, out)
+            return out[0]
+        }
+        return raw
+            .sortedBy { distM(it.lat, it.lon) }
+            .take(limit)
+            .map { c ->
+                val m = distM(c.lat, c.lon)
+                val distStr = if (m < 1000f) "${m.toInt()} m" else String.format(Locale.US, "%.1f km", m / 1000f)
+                c.copy(label = "${c.label} ($distStr)")
+            }
+    }
+
+    private fun queryArcGisAndPhoton(
+        q: String,
+        biasLat: Double?,
+        biasLon: Double?,
+        minLat: Double,
+        minLon: Double,
+        maxLat: Double,
+        maxLon: Double,
+        fetchLimit: Int
+    ): List<PlaceCandidate> {
         val results = mutableListOf<PlaceCandidate>()
         val encoded = URLEncoder.encode(q, "UTF-8")
 
-        // 1. ArcGIS World Geocoder (rich POI/society/gate coverage, India-only)
+        // 1. ArcGIS World Geocoder
         try {
             val locParam = if (biasLat != null && biasLon != null) "&location=$biasLon,$biasLat" else ""
-            val url = "https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?SingleLine=$encoded$locParam&countryCode=IND&outFields=Place_addr,City,Region&f=json&maxLocations=$limit"
+            val extent = "&searchExtent=$minLon,$minLat,$maxLon,$maxLat"
+            val url = "https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?SingleLine=$encoded$locParam$extent&countryCode=IND&outFields=Place_addr,City,Region&f=json&maxLocations=$fetchLimit"
             var conn: HttpURLConnection? = null
             val body = try {
                 conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -799,8 +863,8 @@ object OfflineNavEngine {
                         .joinToString(", ")
                         .ifEmpty { addr }
                     if (lat.isFinite() && lon.isFinite() &&
-                        lat in MapTileMath.INDIA_MIN_LAT..MapTileMath.INDIA_MAX_LAT &&
-                        lon in MapTileMath.INDIA_MIN_LON..MapTileMath.INDIA_MAX_LON &&
+                        lat in minLat..maxLat &&
+                        lon in minLon..maxLon &&
                         addr.isNotEmpty()
                     ) {
                         val label = addr.substringBefore(",").take(28).trim().ifEmpty { addr.take(28) }
@@ -811,13 +875,13 @@ object OfflineNavEngine {
         } catch (_: Exception) {
         }
 
-        // 2. Photon (OSM) fallback / supplement (India bbox)
+        // 2. Photon (OSM)
         try {
             val bias = if (biasLat != null && biasLon != null) "&lat=$biasLat&lon=$biasLon" else ""
-            val bbox = "&bbox=${MapTileMath.INDIA_MIN_LON},${MapTileMath.INDIA_MIN_LAT},${MapTileMath.INDIA_MAX_LON},${MapTileMath.INDIA_MAX_LAT}"
+            val bbox = "&bbox=$minLon,$minLat,$maxLon,$maxLat"
             var conn: HttpURLConnection? = null
             val body = try {
-                conn = (URL("https://photon.komoot.io/api/?q=$encoded$bias$bbox&limit=$limit").openConnection() as HttpURLConnection).apply {
+                conn = (URL("https://photon.komoot.io/api/?q=$encoded$bias$bbox&limit=$fetchLimit").openConnection() as HttpURLConnection).apply {
                     setRequestProperty("User-Agent", "Pillion-Android/2.0")
                     connectTimeout = 4500
                     readTimeout = 4500
@@ -835,8 +899,7 @@ object OfflineNavEngine {
                     val lon = coords.optDouble(0, Double.NaN)
                     val lat = coords.optDouble(1, Double.NaN)
                     if (!lat.isFinite() || !lon.isFinite()) continue
-                    if (lat !in MapTileMath.INDIA_MIN_LAT..MapTileMath.INDIA_MAX_LAT ||
-                        lon !in MapTileMath.INDIA_MIN_LON..MapTileMath.INDIA_MAX_LON) continue
+                    if (lat !in minLat..maxLat || lon !in minLon..maxLon) continue
                     val props = f.optJSONObject("properties")
                     val name = props?.optString("name", "")?.trim().orEmpty()
                     val street = props?.optString("street", "")?.trim().orEmpty()
@@ -853,22 +916,6 @@ object OfflineNavEngine {
         } catch (_: Exception) {
         }
 
-        if (biasLat != null && biasLon != null) {
-            fun distM(lat: Double, lon: Double): Float {
-                val out = FloatArray(1)
-                Location.distanceBetween(biasLat, biasLon, lat, lon, out)
-                return out[0]
-            }
-            return results
-                .sortedBy { distM(it.lat, it.lon) }
-                .take(limit)
-                .map { c ->
-                    val m = distM(c.lat, c.lon)
-                    val distStr = if (m < 1000f) "${m.toInt()} m" else String.format(Locale.US, "%.1f km", m / 1000f)
-                    c.copy(label = "${c.label} ($distStr)")
-                }
-        }
-
-        return results.take(limit)
+        return results
     }
 }
