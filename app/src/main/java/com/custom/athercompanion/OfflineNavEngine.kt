@@ -28,6 +28,13 @@ object OfflineNavEngine {
         val instruction: String
     )
 
+    data class PlaceCandidate(
+        val label: String,
+        val detail: String,
+        val lat: Double,
+        val lon: Double
+    )
+
     private data class OsrmRouteResult(
         val steps: List<NavStep>,
         val polyline: List<LatLon>
@@ -742,5 +749,97 @@ object OfflineNavEngine {
         mod == "left" -> 10
         mod == "right" -> 11
         else -> 15
+    }
+
+    /**
+     * Searches ArcGIS and Photon for up to [limit] matching places biased near [biasLat],[biasLon].
+     * Runs synchronously on caller's background thread.
+     */
+    fun searchCandidates(
+        query: String,
+        biasLat: Double? = null,
+        biasLon: Double? = null,
+        limit: Int = 5
+    ): List<PlaceCandidate> {
+        val q = query.trim()
+        if (q.isEmpty()) return emptyList()
+        val results = mutableListOf<PlaceCandidate>()
+        val encoded = URLEncoder.encode(q, "UTF-8")
+
+        // 1. ArcGIS World Geocoder (rich POI/society/gate coverage)
+        try {
+            val locParam = if (biasLat != null && biasLon != null) "&location=$biasLon,$biasLat" else ""
+            val url = "https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?SingleLine=$encoded$locParam&f=json&maxLocations=$limit"
+            var conn: HttpURLConnection? = null
+            val body = try {
+                conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("User-Agent", "Pillion-Android/2.0")
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                }
+                conn.inputStream.bufferedReader().readText()
+            } finally {
+                conn?.disconnect()
+            }
+            val cands = JSONObject(body).optJSONArray("candidates")
+            if (cands != null) {
+                for (i in 0 until cands.length()) {
+                    val c = cands.optJSONObject(i) ?: continue
+                    val loc = c.optJSONObject("location") ?: continue
+                    val lat = loc.optDouble("y", Double.NaN)
+                    val lon = loc.optDouble("x", Double.NaN)
+                    val addr = c.optString("address", "").trim()
+                    if (lat.isFinite() && lon.isFinite() && addr.isNotEmpty()) {
+                        val label = addr.substringBefore(",").take(28).trim().ifEmpty { addr.take(28) }
+                        results += PlaceCandidate(label, addr, lat, lon)
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        // 2. Photon (OSM) fallback / supplement
+        if (results.size < limit) {
+            try {
+                val bias = if (biasLat != null && biasLon != null) "&lat=$biasLat&lon=$biasLon" else ""
+                var conn: HttpURLConnection? = null
+                val body = try {
+                    conn = (URL("https://photon.komoot.io/api/?q=$encoded$bias&limit=$limit").openConnection() as HttpURLConnection).apply {
+                        setRequestProperty("User-Agent", "Pillion-Android/2.0")
+                        connectTimeout = 6000
+                        readTimeout = 6000
+                    }
+                    conn.inputStream.bufferedReader().readText()
+                } finally {
+                    conn?.disconnect()
+                }
+                val feats = JSONObject(body).optJSONArray("features")
+                if (feats != null) {
+                    for (i in 0 until feats.length()) {
+                        if (results.size >= limit) break
+                        val f = feats.optJSONObject(i) ?: continue
+                        val coords = f.optJSONObject("geometry")?.optJSONArray("coordinates") ?: continue
+                        if (coords.length() < 2) continue
+                        val lon = coords.optDouble(0, Double.NaN)
+                        val lat = coords.optDouble(1, Double.NaN)
+                        if (!lat.isFinite() || !lon.isFinite()) continue
+                        val props = f.optJSONObject("properties")
+                        val name = props?.optString("name", "")?.trim().orEmpty()
+                        val street = props?.optString("street", "")?.trim().orEmpty()
+                        val city = props?.optString("city", "")?.trim().orEmpty()
+                        val state = props?.optString("state", "")?.trim().orEmpty()
+                        val detail = listOf(name, street, city, state).filter { it.isNotEmpty() }.distinct().joinToString(", ")
+                        val label = name.ifEmpty { street }.ifEmpty { city }.ifEmpty { "Pinned Place" }.take(28)
+                        val duplicate = results.any { kotlin.math.abs(it.lat - lat) < 0.0005 && kotlin.math.abs(it.lon - lon) < 0.0005 }
+                        if (!duplicate && detail.isNotEmpty()) {
+                            results += PlaceCandidate(label, detail, lat, lon)
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        return results.take(limit)
     }
 }

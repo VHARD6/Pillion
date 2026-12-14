@@ -31,6 +31,7 @@ class MainActivity : Activity() {
     private lateinit var etDestination: EditText
     private lateinit var btnNavGo: TextView
     private lateinit var btnSavePlace: TextView
+    private lateinit var btnPickOnMap: TextView
     private lateinit var savedPlacesContainer: android.widget.LinearLayout
     private lateinit var etQuickReplySms: EditText
     private lateinit var btnSaveSms: TextView
@@ -70,6 +71,7 @@ class MainActivity : Activity() {
         etDestination = findViewById(R.id.etDestination)
         btnNavGo = findViewById(R.id.btnNavGo)
         btnSavePlace = findViewById(R.id.btnSavePlace)
+        btnPickOnMap = findViewById(R.id.btnPickOnMap)
         savedPlacesContainer = findViewById(R.id.savedPlacesContainer)
         etQuickReplySms = findViewById(R.id.etQuickReplySms)
         btnSaveSms = findViewById(R.id.btnSaveSms)
@@ -170,6 +172,14 @@ class MainActivity : Activity() {
                     AtherBleService.log("Enter a destination or share from Google Maps!")
                 }
             }
+        }
+
+        btnPickOnMap.setOnClickListener {
+            val intent = Intent(this, MapPickerActivity::class.java).apply {
+                putExtra(MapPickerActivity.EXTRA_INITIAL_QUERY, etDestination.text.toString().trim())
+            }
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, 1001)
         }
 
         btnPrev.setOnClickListener { AtherNotificationListener.controlMedia("prev") }
@@ -407,6 +417,21 @@ class MainActivity : Activity() {
             AtherBleService.log("All runtime permissions granted!")
         } else {
             AtherBleService.log("Denied: $denied")
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 1001 && resultCode == RESULT_OK && data != null) {
+            val lat = data.getDoubleExtra(MapPickerActivity.EXTRA_LAT, Double.NaN)
+            val lon = data.getDoubleExtra(MapPickerActivity.EXTRA_LON, Double.NaN)
+            val label = data.getStringExtra(MapPickerActivity.EXTRA_LABEL)?.trim().orEmpty()
+            if (lat.isFinite() && lon.isFinite()) {
+                val coordText = String.format(java.util.Locale.US, "%.5f,%.5f", lat, lon)
+                etDestination.setText(coordText)
+                OfflineNavEngine.startNavigation(this, label.ifEmpty { coordText }, lat, lon)
+            }
         }
     }
 }
