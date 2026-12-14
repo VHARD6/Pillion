@@ -1,0 +1,746 @@
+package com.custom.athercompanion
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Bundle
+import android.os.Looper
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.Locale
+import kotlin.concurrent.thread
+import kotlin.math.ceil
+
+@SuppressLint("MissingPermission")
+object OfflineNavEngine {
+
+    data class NavStep(
+        val lat: Double,
+        val lon: Double,
+        val icon: Int,
+        val exit: Int,
+        val distanceMeters: Int,
+        val durationSec: Double,
+        val instruction: String
+    )
+
+    private data class OsrmRouteResult(
+        val steps: List<NavStep>,
+        val polyline: List<LatLon>
+    )
+
+    @Volatile
+    var isNavigating = false
+        private set
+
+    @Volatile
+    var currentInstruction = ""
+        private set
+
+    @Volatile
+    var currentSummary = ""
+        private set
+
+    @Volatile
+    var activeDestLat: Double? = null
+        private set
+
+    @Volatile
+    var activeDestLon: Double? = null
+        private set
+
+    @Volatile
+    var activeDestLabel: String = ""
+        private set
+
+    private val stateLock = Any()
+    private val routeTracker = RouteTracker()
+    private var steps: List<NavStep> = emptyList()
+    private var routePolyline: List<LatLon> = emptyList()
+    private var stepIdx = 0
+    private var routeGeneration = 0L
+    private var isRerouting = false
+    private var locationManager: LocationManager? = null
+    @Volatile
+    var isNavBannerOverrideActive = false
+        private set
+
+    private var lastBannerOverride: String? = null
+    private var lastSentAt = 0L
+    private val mainHandler by lazy { android.os.Handler(Looper.getMainLooper()) }
+
+    private fun notifyUi() {
+        mainHandler.post { AtherBleService.onStateChanged?.invoke() }
+    }
+
+    private val locationListener = object : LocationListener {
+        override fun onLocationChanged(loc: Location) {
+            updateProgress(loc)
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+        override fun onProviderEnabled(provider: String) {}
+        override fun onProviderDisabled(provider: String) {}
+    }
+
+    private fun resetRouteStateLocked(): Boolean {
+        val wasNavigating = isNavigating
+        isNavigating = false
+        routeGeneration++
+        steps = emptyList()
+        routePolyline = emptyList()
+        stepIdx = 0
+        isRerouting = false
+        activeDestLat = null
+        activeDestLon = null
+        activeDestLabel = ""
+        lastSentAt = 0L
+        routeTracker.reset()
+        try {
+            locationManager?.removeUpdates(locationListener)
+        } catch (_: Exception) {
+        }
+        return wasNavigating
+    }
+
+    private fun beginNewSession(): Long = synchronized(stateLock) {
+        resetRouteStateLocked()
+        routeGeneration
+    }
+
+    private fun isStaleGeneration(gen: Long): Boolean = synchronized(stateLock) {
+        gen != routeGeneration
+    }
+
+    fun startNavigation(context: Context, destinationInput: String) {
+        val appCtx = context.applicationContext
+        val gen = beginNewSession()
+        AtherBleService.log("Nav: resolving '$destinationInput'...")
+        currentInstruction = "Resolving destination..."
+        currentSummary = "Fetching lightweight route (no GMaps needed)"
+        notifyUi()
+
+        thread(name = "AtherRouteFetch") {
+            try {
+                val lm = appCtx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+                val origin = acquireOriginLocation(appCtx, lm, gen)
+                if (isStaleGeneration(gen)) return@thread
+
+                val dest = resolveDestination(destinationInput, origin)
+                if (isStaleGeneration(gen)) return@thread
+
+                if (dest == null) {
+                    synchronized(stateLock) {
+                        if (gen != routeGeneration) return@thread
+                        currentInstruction = "Destination not found"
+                        currentSummary = "Try 'Place, City' or 'lat,lon'"
+                    }
+                    AtherBleService.log("Nav: could not resolve '$destinationInput'")
+                    notifyUi()
+                    return@thread
+                }
+
+                if (origin == null) {
+                    synchronized(stateLock) {
+                        if (gen != routeGeneration) return@thread
+                        currentInstruction = "No GPS fix yet"
+                        currentSummary = "Enable Location & wait a few seconds"
+                    }
+                    AtherBleService.log("Nav: waiting for GPS fix (enable Location)")
+                    notifyUi()
+                    return@thread
+                }
+
+                val label = destinationInput.trim().ifBlank {
+                    String.format(Locale.US, "%.4f, %.4f", dest.first, dest.second)
+                }
+                startRouteWithCoordinates(lm, origin, dest.first, dest.second, label, gen)
+            } catch (e: Exception) {
+                if (isStaleGeneration(gen)) return@thread
+                val msg = "${e.javaClass.simpleName}: ${e.message}"
+                AtherBleService.log("Nav error: $msg")
+                synchronized(stateLock) {
+                    if (gen != routeGeneration) return@thread
+                    currentInstruction = "Route error"
+                    currentSummary = msg
+                }
+                notifyUi()
+            }
+        }
+    }
+
+    fun startNavigation(context: Context, label: String, lat: Double, lon: Double) {
+        val appCtx = context.applicationContext
+        val gen = beginNewSession()
+        if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) {
+            AtherBleService.log("Nav: invalid coordinates ($lat, $lon)")
+            synchronized(stateLock) {
+                if (gen != routeGeneration) return
+                currentInstruction = "Invalid destination"
+                currentSummary = "Coordinates out of range"
+            }
+            notifyUi()
+            return
+        }
+
+        val displayLabel = label.trim().ifBlank {
+            String.format(Locale.US, "%.4f, %.4f", lat, lon)
+        }
+        AtherBleService.log("Nav: routing to '$displayLabel' ($lat, $lon)...")
+        currentInstruction = "Fetching route..."
+        currentSummary = "To $displayLabel"
+        notifyUi()
+
+        thread(name = "AtherRouteFetch") {
+            try {
+                val lm = appCtx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+                val origin = acquireOriginLocation(appCtx, lm, gen)
+                if (isStaleGeneration(gen)) return@thread
+
+                if (origin == null) {
+                    synchronized(stateLock) {
+                        if (gen != routeGeneration) return@thread
+                        currentInstruction = "No GPS fix yet"
+                        currentSummary = "Enable Location & wait a few seconds"
+                    }
+                    AtherBleService.log("Nav: waiting for GPS fix (enable Location)")
+                    notifyUi()
+                    return@thread
+                }
+
+                startRouteWithCoordinates(lm, origin, lat, lon, displayLabel, gen)
+            } catch (e: Exception) {
+                if (isStaleGeneration(gen)) return@thread
+                val msg = "${e.javaClass.simpleName}: ${e.message}"
+                AtherBleService.log("Nav error: $msg")
+                synchronized(stateLock) {
+                    if (gen != routeGeneration) return@thread
+                    currentInstruction = "Route error"
+                    currentSummary = msg
+                }
+                notifyUi()
+            }
+        }
+    }
+
+    private fun acquireOriginLocation(
+        @Suppress("UNUSED_PARAMETER") appCtx: Context,
+        lm: LocationManager,
+        gen: Long
+    ): Location? {
+        var origin = try {
+            lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+                ?: lm.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER)
+        } catch (_: Exception) {
+            null
+        }
+
+        if (origin == null && !isStaleGeneration(gen)) {
+            synchronized(stateLock) {
+                if (gen != routeGeneration) return null
+                currentInstruction = "Waiting for GPS/Network fix..."
+                currentSummary = "Acquiring current location"
+            }
+            notifyUi()
+            val latch = java.util.concurrent.CountDownLatch(1)
+            var freshLoc: Location? = null
+            val tempListener = object : LocationListener {
+                override fun onLocationChanged(loc: Location) {
+                    freshLoc = loc
+                    latch.countDown()
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
+                override fun onProviderEnabled(p: String) {}
+                override fun onProviderDisabled(p: String) {}
+            }
+            mainHandler.post {
+                if (isStaleGeneration(gen)) return@post
+                try {
+                    lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 0L, 0f, tempListener, Looper.getMainLooper())
+                } catch (_: Exception) {
+                }
+                try {
+                    lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0L, 0f, tempListener, Looper.getMainLooper())
+                } catch (_: Exception) {
+                }
+            }
+            latch.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            mainHandler.post {
+                try {
+                    lm.removeUpdates(tempListener)
+                } catch (_: Exception) {
+                }
+            }
+            origin = freshLoc
+        }
+        return origin
+    }
+
+    private fun startRouteWithCoordinates(
+        lm: LocationManager,
+        origin: Location,
+        destLat: Double,
+        destLon: Double,
+        destLabel: String,
+        gen: Long
+    ) {
+        val route = fetchOsrmRoute(origin.latitude, origin.longitude, destLat, destLon)
+        synchronized(stateLock) {
+            if (gen != routeGeneration) return
+            if (route.steps.isEmpty()) {
+                AtherBleService.log("Nav: OSRM returned no route")
+                currentInstruction = "Route fetch failed"
+                currentSummary = ""
+                notifyUi()
+                return
+            }
+
+            activeDestLat = destLat
+            activeDestLon = destLon
+            activeDestLabel = destLabel
+            steps = route.steps
+            routePolyline = route.polyline
+            stepIdx = 0
+            isRerouting = false
+            lastSentAt = 0L
+            routeTracker.reset()
+            isNavigating = true
+            locationManager = lm
+        }
+
+        mainHandler.post {
+            val active = synchronized(stateLock) { isNavigating && gen == routeGeneration }
+            if (!active) return@post
+            try {
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2500L, 5f, locationListener, Looper.getMainLooper())
+            } catch (_: Exception) {
+            }
+            try {
+                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000L, 15f, locationListener, Looper.getMainLooper())
+            } catch (_: Exception) {
+            }
+            updateProgress(origin)
+        }
+        AtherBleService.log("Nav started ($destLabel): ${route.steps.size} steps, ${route.polyline.size} pts. You can close Maps!")
+    }
+
+    fun stopNavigation() {
+        val wasNavigating = synchronized(stateLock) {
+            currentInstruction = ""
+            currentSummary = ""
+            resetRouteStateLocked()
+        }
+        if (wasNavigating) {
+            val hadBanner = lastBannerOverride != null
+            lastBannerOverride = null
+            isNavBannerOverrideActive = false
+            val svc = AtherBleService.instance
+            if (svc != null && AtherBleService.isScooterConnected) {
+                svc.enqueue(6, AtherBleProtocol.buildTbtData(17, 0, 0, 0, 0))
+                if (hadBanner) {
+                    AtherNotificationListener.syncCurrentMedia()
+                }
+            }
+            AtherBleService.log("Nav stopped (GPS released)")
+        }
+        notifyUi()
+    }
+
+    private fun updateProgress(loc: Location) {
+        val gen: Long
+        val snapshotSteps: List<NavStep>
+        val snapshotPolyline: List<LatLon>
+        val currentIdx: Int
+        synchronized(stateLock) {
+            if (!isNavigating || steps.isEmpty()) return
+            var idx = stepIdx
+            val result = FloatArray(1)
+            while (idx < steps.size - 1) {
+                val nextStep = steps[idx + 1]
+                Location.distanceBetween(loc.latitude, loc.longitude, nextStep.lat, nextStep.lon, result)
+                if (result[0] < 25f) {
+                    idx++
+                } else {
+                    break
+                }
+            }
+            stepIdx = idx
+            currentIdx = idx
+            gen = routeGeneration
+            snapshotSteps = steps
+            snapshotPolyline = routePolyline
+        }
+
+        val current = snapshotSteps[currentIdx]
+        val next = snapshotSteps.getOrNull(currentIdx + 1) ?: current
+        val result = FloatArray(1)
+        Location.distanceBetween(loc.latitude, loc.longitude, next.lat, next.lon, result)
+        val distToTurn = result[0].toInt().coerceAtLeast(0)
+        val roundedDistToTurn = DashFormatter.roundAtherDistance(distToTurn)
+
+        var remDist = distToTurn
+        var remSec = if (current.distanceMeters > 0) {
+            current.durationSec * (distToTurn.toDouble() / current.distanceMeters.toDouble()).coerceIn(0.0, 1.0)
+        } else {
+            current.durationSec
+        }
+        for (i in (currentIdx + 1) until snapshotSteps.size) {
+            remDist += snapshotSteps[i].distanceMeters
+            remSec += snapshotSteps[i].durationSec
+        }
+        val etaMin = ceil(remSec / 60.0).toInt().coerceAtLeast(1)
+
+        if (currentIdx == snapshotSteps.size - 1 && distToTurn < 20) {
+            AtherBleService.log("Nav: Arrived at destination!")
+            stopNavigation()
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        var rerouteTarget: Triple<Long, Double, Double>? = null
+        var rerouteLabel = ""
+        val reroutingActive: Boolean
+        synchronized(stateLock) {
+            if (!isNavigating || gen != routeGeneration) return
+            val accuracy = if (loc.hasAccuracy()) loc.accuracy else null
+            val decision = routeTracker.evaluateLocation(
+                lat = loc.latitude,
+                lon = loc.longitude,
+                accuracyMeters = accuracy,
+                nowMs = now,
+                polyline = snapshotPolyline,
+                isRerouting = isRerouting
+            )
+            val dLat = activeDestLat
+            val dLon = activeDestLon
+            if (decision == RerouteDecision.TRIGGER_REROUTE && dLat != null && dLon != null && !isRerouting) {
+                isRerouting = true
+                rerouteTarget = Triple(routeGeneration, dLat, dLon)
+                rerouteLabel = activeDestLabel
+            }
+            reroutingActive = isRerouting
+        }
+
+        val target = rerouteTarget
+        if (target != null) {
+            launchReroute(loc, target.first, target.second, target.third, rerouteLabel)
+            return
+        }
+        if (reroutingActive) {
+            return
+        }
+
+        currentInstruction = "${next.instruction} (${roundedDistToTurn}m)"
+        currentSummary = "ETA ${etaMin}m • ${String.format(Locale.US, "%.1f", remDist / 1000f)} km left"
+        notifyUi()
+
+        val shouldSendBle = synchronized(stateLock) {
+            if (!isNavigating || gen != routeGeneration) {
+                false
+            } else if (now - lastSentAt >= 2000L) {
+                lastSentAt = now
+                true
+            } else {
+                false
+            }
+        }
+        if (shouldSendBle) {
+            val svc = AtherBleService.instance
+            if (svc != null && AtherBleService.isScooterConnected) {
+                svc.enqueue(6, AtherBleProtocol.buildTbtData(next.icon, roundedDistToTurn, etaMin, remDist, next.exit))
+                val banner = DashFormatter.formatNavMusicBanner(next.icon, next.exit, roundedDistToTurn, next.instruction)
+                if (banner != null) {
+                    if (banner != lastBannerOverride) {
+                        lastBannerOverride = banner
+                        isNavBannerOverrideActive = true
+                        svc.enqueue(2, AtherBleProtocol.buildMediaData(banner, "", true, 100f, 1f))
+                    }
+                } else if (lastBannerOverride != null) {
+                    lastBannerOverride = null
+                    isNavBannerOverrideActive = false
+                    AtherNotificationListener.syncCurrentMedia()
+                }
+            }
+        }
+    }
+
+    private fun launchReroute(
+        originLoc: Location,
+        gen: Long,
+        destLat: Double,
+        destLon: Double,
+        destLabel: String
+    ) {
+        AtherBleService.log("Nav: Off route — rerouting to ${destLabel.ifBlank { "destination" }}...")
+        currentInstruction = "Off route — rerouting..."
+        currentSummary = "Recalculating to ${destLabel.ifBlank { "destination" }}"
+        notifyUi()
+
+        thread(name = "AtherReroute") {
+            try {
+                val route = fetchOsrmRoute(originLoc.latitude, originLoc.longitude, destLat, destLon)
+                synchronized(stateLock) {
+                    if (!isNavigating || gen != routeGeneration) return@thread
+                    if (route.steps.isEmpty()) {
+                        isRerouting = false
+                        AtherBleService.log("Nav: Reroute returned empty steps, keeping current route")
+                        return@thread
+                    }
+                    steps = route.steps
+                    routePolyline = route.polyline
+                    stepIdx = 0
+                    isRerouting = false
+                    lastSentAt = 0L
+                }
+                AtherBleService.log("Nav: Rerouted (${route.steps.size} steps, ${route.polyline.size} pts)")
+                mainHandler.post {
+                    val active = synchronized(stateLock) { isNavigating && gen == routeGeneration }
+                    if (active) {
+                        updateProgress(originLoc)
+                    }
+                }
+            } catch (e: Exception) {
+                synchronized(stateLock) {
+                    if (gen == routeGeneration) {
+                        isRerouting = false
+                    }
+                }
+                AtherBleService.log("Nav reroute error: ${e.javaClass.simpleName}: ${e.message}")
+            }
+        }
+    }
+
+    private fun resolveDestination(input: String, origin: Location?): Pair<Double, Double>? {
+        var text = input.trim()
+
+        // 1. Follow Google Maps short link redirect (maps.app.goo.gl / goo.gl) + inspect HTML
+        val urlMatch = Regex("""https?://\S+""").find(text)
+        if (urlMatch != null) {
+            text = expandUrl(urlMatch.value)
+        }
+
+        // 2. Extract coordinates from URL/text
+        val patterns = listOf(
+            Regex("""!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)"""),
+            Regex("""@(-?\d+\.\d+),(-?\d+\.\d+)"""),
+            Regex("""(?:geo:|q=|ll=|center=)(-?\d+\.\d+)(?:,|%2C)(-?\d+\.\d+)"""),
+            Regex("""(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)""")
+        )
+        for (p in patterns) {
+            val m = p.find(text)
+            if (m != null) {
+                val lat = m.groupValues[1].toDoubleOrNull()
+                val lon = m.groupValues[2].toDoubleOrNull()
+                if (lat != null && lon != null && lat in -90.0..90.0 && lon in -180.0..180.0) {
+                    return lat to lon
+                }
+            }
+        }
+
+        // 3. Extract clean place query from Maps URL or raw text
+        val placeMatch = Regex("""/maps/place/([^/]+)""").find(text)
+        val rawQuery = when {
+            placeMatch != null -> java.net.URLDecoder.decode(placeMatch.groupValues[1], "UTF-8").replace('+', ' ')
+            text.contains("?q=") -> java.net.URLDecoder.decode(text.substringAfter("?q=").substringBefore("&"), "UTF-8").replace('+', ' ')
+            else -> input.lines().firstOrNull { !it.trim().startsWith("http") && it.isNotBlank() }?.trim() ?: input.trim()
+        }
+        if (rawQuery.isBlank()) return null
+
+        // 4. Try ArcGIS World Geocoder (best POI coverage for malls/shops/colleges)
+        try {
+            val encoded = URLEncoder.encode(rawQuery, "UTF-8")
+            val locParam = if (origin != null) "&location=${origin.longitude},${origin.latitude}" else ""
+            val url = "https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?SingleLine=$encoded$locParam&f=json&maxLocations=1"
+            var conn: HttpURLConnection? = null
+            val body = try {
+                conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("User-Agent", "AtherCompanion/2.0")
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                }
+                conn.inputStream.bufferedReader().readText()
+            } finally {
+                conn?.disconnect()
+            }
+            val cands = JSONObject(body).optJSONArray("candidates")
+            if (cands != null && cands.length() > 0) {
+                val c = cands.getJSONObject(0)
+                val loc = c.getJSONObject("location")
+                val lat = loc.getDouble("y")
+                val lon = loc.getDouble("x")
+                AtherBleService.log("Nav (ArcGIS): ${c.optString("address")} ($lat, $lon)")
+                return lat to lon
+            }
+        } catch (e: Exception) {
+            AtherBleService.log("ArcGIS err: ${e.message}")
+        }
+
+        // 5. Try Photon (OSM fuzzy + location-biased search)
+        try {
+            val encoded = URLEncoder.encode(rawQuery, "UTF-8")
+            val bias = if (origin != null) "&lat=${origin.latitude}&lon=${origin.longitude}" else ""
+            var conn: HttpURLConnection? = null
+            val body = try {
+                conn = (URL("https://photon.komoot.io/api/?q=$encoded$bias&limit=1").openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("User-Agent", "AtherCompanion/2.0")
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                }
+                conn.inputStream.bufferedReader().readText()
+            } finally {
+                conn?.disconnect()
+            }
+            val features = JSONObject(body).optJSONArray("features")
+            if (features != null && features.length() > 0) {
+                val coords = features.getJSONObject(0).getJSONObject("geometry").getJSONArray("coordinates")
+                return coords.getDouble(1) to coords.getDouble(0)
+            }
+        } catch (_: Exception) {
+        }
+
+        // 6. Fallback: Nominatim text search
+        return try {
+            val encoded = URLEncoder.encode(rawQuery, "UTF-8")
+            var conn: HttpURLConnection? = null
+            val body = try {
+                conn = (URL("https://nominatim.openstreetmap.org/search?q=$encoded&format=json&limit=1").openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("User-Agent", "AtherCompanion/2.0")
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                }
+                conn.inputStream.bufferedReader().readText()
+            } finally {
+                conn?.disconnect()
+            }
+            val arr = org.json.JSONArray(body)
+            if (arr.length() == 0) null else arr.getJSONObject(0).let { it.getDouble("lat") to it.getDouble("lon") }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun expandUrl(shortUrl: String): String {
+        var current = shortUrl
+        repeat(6) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36")
+                    connectTimeout = 7000
+                    readTimeout = 7000
+                }
+                val code = conn.responseCode
+                val loc = conn.getHeaderField("Location")
+                if (code in 300..399 && !loc.isNullOrBlank()) {
+                    current = loc
+                } else {
+                    val body = try {
+                        conn.inputStream.bufferedReader().readText()
+                    } catch (_: Exception) {
+                        ""
+                    }
+                    val coordInHtml = Regex("""(!3d-?\d+\.\d+!4d-?\d+\.\d+|@-?\d+\.\d+,-?\d+\.\d+|center=-?\d+\.\d+(?:,|%2C)-?\d+\.\d+)""").find(body)
+                    return if (coordInHtml != null) "$current ${coordInHtml.value}" else current
+                }
+            } finally {
+                conn?.disconnect()
+            }
+        }
+        return current
+    }
+
+    private fun fetchOsrmRoute(lat1: Double, lon1: Double, lat2: Double, lon2: Double): OsrmRouteResult {
+        val urls = listOf(
+            "https://router.project-osrm.org/route/v1/driving/$lon1,$lat1;$lon2,$lat2?steps=true&overview=full&geometries=geojson",
+            "https://routing.openstreetmap.de/routed-car/route/v1/driving/$lon1,$lat1;$lon2,$lat2?steps=true&overview=full&geometries=geojson"
+        )
+        var json: JSONObject? = null
+        var lastErr: Exception? = null
+        for (url in urls) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("User-Agent", "AtherCompanion/2.0")
+                    connectTimeout = 10000
+                    readTimeout = 10000
+                }
+                json = JSONObject(conn.inputStream.bufferedReader().readText())
+                break
+            } catch (e: Exception) {
+                lastErr = e
+                AtherBleService.log("OSRM try failed ($url): ${e.javaClass.simpleName}: ${e.message}")
+            } finally {
+                conn?.disconnect()
+            }
+        }
+        if (json == null) throw (lastErr ?: RuntimeException("All routing servers failed"))
+        val routes = json.optJSONArray("routes") ?: return OsrmRouteResult(emptyList(), emptyList())
+        if (routes.length() == 0) return OsrmRouteResult(emptyList(), emptyList())
+
+        val route0 = routes.getJSONObject(0)
+        val legs = route0.getJSONArray("legs")
+        val outSteps = mutableListOf<NavStep>()
+        for (l in 0 until legs.length()) {
+            val stepsArr = legs.getJSONObject(l).getJSONArray("steps")
+            for (s in 0 until stepsArr.length()) {
+                val st = stepsArr.getJSONObject(s)
+                val man = st.getJSONObject("maneuver")
+                val locArr = man.getJSONArray("location")
+                val lon = locArr.getDouble(0)
+                val lat = locArr.getDouble(1)
+                val type = man.optString("type", "")
+                val mod = man.optString("modifier", "")
+                val exit = man.optInt("exit", 0).coerceIn(0, 7)
+                val dist = st.optDouble("distance", 0.0).toInt()
+                val dur = st.optDouble("duration", 0.0)
+                val name = st.optString("name", "").ifBlank { type }
+                val icon = mapOsrmManeuver(type, mod)
+                outSteps += NavStep(lat, lon, icon, exit, dist, dur, "$type $mod $name".trim())
+            }
+        }
+        if (outSteps.isEmpty()) return OsrmRouteResult(emptyList(), emptyList())
+
+        val polyline = mutableListOf<LatLon>()
+        val coordsArr = route0.optJSONObject("geometry")?.optJSONArray("coordinates")
+        if (coordsArr != null) {
+            for (i in 0 until coordsArr.length()) {
+                val coord = coordsArr.optJSONArray(i) ?: continue
+                if (coord.length() < 2) continue
+                val lon = coord.optDouble(0, Double.NaN)
+                val lat = coord.optDouble(1, Double.NaN)
+                if (lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0) {
+                    polyline += LatLon(lat, lon)
+                }
+            }
+        }
+
+        val finalPolyline = if (polyline.isNotEmpty()) {
+            polyline
+        } else {
+            outSteps.map { LatLon(it.lat, it.lon) }
+        }
+        return OsrmRouteResult(outSteps, finalPolyline)
+    }
+
+    private fun mapOsrmManeuver(type: String, mod: String): Int = when {
+        type == "arrive" -> 17
+        type == "roundabout" || type == "rotary" || type == "exit roundabout" -> 18
+        mod == "uturn" -> 9
+        mod == "sharp left" -> 23
+        mod == "sharp right" -> 24
+        mod == "slight left" -> 19
+        mod == "slight right" -> 20
+        mod == "left" -> 10
+        mod == "right" -> 11
+        else -> 15
+    }
+}

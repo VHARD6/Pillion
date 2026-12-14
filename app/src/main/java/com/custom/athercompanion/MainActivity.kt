@@ -1,0 +1,412 @@
+package com.custom.athercompanion
+
+import android.Manifest
+import android.app.Activity
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.location.LocationManager
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.view.View
+import android.widget.EditText
+import android.widget.ScrollView
+import android.widget.TextView
+
+class MainActivity : Activity() {
+
+    private lateinit var tvBadge: TextView
+    private lateinit var viewMintBar: View
+    private lateinit var tvStatus: TextView
+    private lateinit var tvSubStatus: TextView
+    private lateinit var btnStartStop: TextView
+    private lateinit var tabPairing: TextView
+    private lateinit var tabReconnect: TextView
+    private lateinit var etKey: EditText
+    private lateinit var tvNavInstruction: TextView
+    private lateinit var tvNavSummary: TextView
+    private lateinit var etDestination: EditText
+    private lateinit var btnNavGo: TextView
+    private lateinit var btnSavePlace: TextView
+    private lateinit var savedPlacesContainer: android.widget.LinearLayout
+    private lateinit var etQuickReplySms: EditText
+    private lateinit var btnSaveSms: TextView
+    private lateinit var tvTrackTitle: TextView
+    private lateinit var tvTrackArtist: TextView
+    private lateinit var btnPrev: TextView
+    private lateinit var btnPlayPause: TextView
+    private lateinit var btnNext: TextView
+    private lateinit var btnPermissions: View
+    private lateinit var tvPermSub: TextView
+    private lateinit var btnNotifAccess: View
+    private lateinit var btnTestNav: TextView
+    private lateinit var btnTestCall: TextView
+    private lateinit var btnToggleLogs: TextView
+    private lateinit var scrollLogs: ScrollView
+    private lateinit var tvLogs: TextView
+
+    private var isPairingMode = true
+    private var logsVisible = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.parseColor("#F4F5F7")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        setContentView(R.layout.activity_main)
+
+        tvBadge = findViewById(R.id.tvBadge)
+        viewMintBar = findViewById(R.id.viewMintBar)
+        tvStatus = findViewById(R.id.tvStatus)
+        tvSubStatus = findViewById(R.id.tvSubStatus)
+        btnStartStop = findViewById(R.id.btnStartStop)
+        tabPairing = findViewById(R.id.tabPairing)
+        tabReconnect = findViewById(R.id.tabReconnect)
+        etKey = findViewById(R.id.etKey)
+        tvNavInstruction = findViewById(R.id.tvNavInstruction)
+        tvNavSummary = findViewById(R.id.tvNavSummary)
+        etDestination = findViewById(R.id.etDestination)
+        btnNavGo = findViewById(R.id.btnNavGo)
+        btnSavePlace = findViewById(R.id.btnSavePlace)
+        savedPlacesContainer = findViewById(R.id.savedPlacesContainer)
+        etQuickReplySms = findViewById(R.id.etQuickReplySms)
+        btnSaveSms = findViewById(R.id.btnSaveSms)
+        tvTrackTitle = findViewById(R.id.tvTrackTitle)
+        tvTrackArtist = findViewById(R.id.tvTrackArtist)
+        btnPrev = findViewById(R.id.btnPrev)
+        btnPlayPause = findViewById(R.id.btnPlayPause)
+        btnNext = findViewById(R.id.btnNext)
+        btnPermissions = findViewById(R.id.btnPermissions)
+        tvPermSub = findViewById(R.id.tvPermSub)
+        btnNotifAccess = findViewById(R.id.btnNotifAccess)
+        btnTestNav = findViewById(R.id.btnTestNav)
+        btnTestCall = findViewById(R.id.btnTestCall)
+        btnToggleLogs = findViewById(R.id.btnToggleLogs)
+        scrollLogs = findViewById(R.id.scrollLogs)
+        tvLogs = findViewById(R.id.tvLogs)
+
+        val prefs = getSharedPreferences("ather_companion", MODE_PRIVATE)
+        etKey.setText(prefs.getString("key", ""))
+        etQuickReplySms.setText(SavedPlacesStore.getQuickReplySms(this))
+        isPairingMode = prefs.getBoolean("pairing_mode", true)
+        updateModeTabs()
+        renderSavedPlaces()
+        UpdateChecker.checkForUpdates(this)
+
+        btnSavePlace.setOnClickListener {
+            val q = etDestination.text.toString().trim()
+            if (q.isNotEmpty()) {
+                val label = q.substringBefore(",").take(16).trim().ifEmpty { "Place" }
+                val id = "p_${System.currentTimeMillis()}"
+                val updated = SavedPlacesCodec.addOrUpdate(SavedPlacesStore.loadPlaces(this), SavedPlace(id, label, q))
+                SavedPlacesStore.savePlaces(this, updated)
+                renderSavedPlaces()
+                AtherBleService.log("Saved place: $label")
+            }
+        }
+
+        btnSaveSms.setOnClickListener {
+            SavedPlacesStore.setQuickReplySms(this, etQuickReplySms.text.toString())
+            AtherBleService.log("Saved quick-reply SMS")
+        }
+
+        tabPairing.setOnClickListener {
+            isPairingMode = true
+            updateModeTabs()
+        }
+        tabReconnect.setOnClickListener {
+            isPairingMode = false
+            updateModeTabs()
+        }
+
+        btnPermissions.setOnClickListener { requestAllPermissions() }
+        btnNotifAccess.setOnClickListener {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+
+        btnStartStop.setOnClickListener {
+            if (AtherBleService.isRunning) {
+                val intent = Intent(this, AtherBleService::class.java).apply {
+                    action = AtherBleService.ACTION_STOP
+                }
+                startService(intent)
+            } else {
+                val btManager = getSystemService(BLUETOOTH_SERVICE) as BluetoothManager
+                val adapter = btManager.adapter
+                if (adapter == null || !adapter.isEnabled) {
+                    AtherBleService.log("Bluetooth is OFF — requesting enable...")
+                    startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+                    return@setOnClickListener
+                }
+                val locManager = getSystemService(LOCATION_SERVICE) as LocationManager
+                if (!locManager.isLocationEnabled) {
+                    AtherBleService.log("Location is OFF — needed for BLE & GPS!")
+                    startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                    return@setOnClickListener
+                }
+                val key = etKey.text.toString().trim()
+                prefs.edit().putString("key", key).putBoolean("pairing_mode", isPairingMode).apply()
+
+                val intent = Intent(this, AtherBleService::class.java).apply {
+                    action = AtherBleService.ACTION_START
+                    putExtra(AtherBleService.EXTRA_KEY, key)
+                    putExtra(AtherBleService.EXTRA_PAIRING_MODE, isPairingMode)
+                    putExtra(AtherBleService.EXTRA_AUTO_FALLBACK, true)
+                }
+                startForegroundService(intent)
+            }
+        }
+
+        btnNavGo.setOnClickListener {
+            if (OfflineNavEngine.isNavigating) {
+                OfflineNavEngine.stopNavigation()
+            } else {
+                val dest = etDestination.text.toString().trim()
+                if (dest.isNotEmpty()) {
+                    OfflineNavEngine.startNavigation(this, dest)
+                } else {
+                    AtherBleService.log("Enter a destination or share from Google Maps!")
+                }
+            }
+        }
+
+        btnPrev.setOnClickListener { AtherNotificationListener.controlMedia("prev") }
+        btnPlayPause.setOnClickListener { AtherNotificationListener.controlMedia("toggle") }
+        btnNext.setOnClickListener { AtherNotificationListener.controlMedia("next") }
+
+        btnTestNav.setOnClickListener {
+            AtherBleService.instance?.enqueue(
+                6,
+                AtherBleProtocol.buildTbtData(
+                    maneuverIcon = 11,
+                    distanceMeters = 250,
+                    etaMinutes = 12,
+                    remainingMeters = 3400,
+                    roundaboutExit = 0
+                )
+            ) ?: AtherBleService.log("Start BLE bridge first!")
+        }
+
+        btnTestCall.setOnClickListener {
+            AtherBleService.instance?.enqueue(
+                1, AtherBleProtocol.buildCallData("Test Caller", 1)
+            ) ?: AtherBleService.log("Start BLE bridge first!")
+        }
+
+        btnToggleLogs.setOnClickListener {
+            logsVisible = !logsVisible
+            scrollLogs.visibility = if (logsVisible) View.VISIBLE else View.GONE
+            btnToggleLogs.text = if (logsVisible) "Hide log" else "Debug log"
+            if (logsVisible) refreshUi()
+        }
+
+        handleShareIntent(intent)
+        refreshUi()
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        if (intent != null) handleShareIntent(intent)
+    }
+
+    private fun handleShareIntent(intent: Intent) {
+        val shared = when (intent.action) {
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_VIEW -> intent.dataString
+            else -> null
+        }?.trim() ?: return
+
+        if (shared.isNotEmpty()) {
+            etDestination.setText(shared)
+            OfflineNavEngine.startNavigation(this, shared)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AtherBleService.onStateChanged = { runOnUiThread { refreshUi() } }
+        refreshUi()
+    }
+
+    override fun onPause() {
+        AtherBleService.onStateChanged = null
+        super.onPause()
+    }
+
+    private fun updateModeTabs() {
+        if (isPairingMode) {
+            tabPairing.setBackgroundResource(R.drawable.bg_pill_white)
+            tabPairing.setTextColor(Color.parseColor("#111418"))
+            tabReconnect.background = null
+            tabReconnect.setTextColor(Color.parseColor("#636C7A"))
+        } else {
+            tabReconnect.setBackgroundResource(R.drawable.bg_pill_white)
+            tabReconnect.setTextColor(Color.parseColor("#111418"))
+            tabPairing.background = null
+            tabPairing.setTextColor(Color.parseColor("#636C7A"))
+        }
+    }
+
+    private fun refreshUi() {
+        val running = AtherBleService.isRunning
+        val connected = AtherBleService.isScooterConnected
+
+        when {
+            connected -> {
+                tvBadge.text = "Connected"
+                tvBadge.setTextColor(Color.parseColor("#15803D"))
+                viewMintBar.alpha = 1.0f
+                tvStatus.text = "Connected to ${AtherBleService.connectedDeviceName}"
+                tvSubStatus.text = "Navigation, Spotify, and calls active"
+                btnStartStop.setBackgroundResource(R.drawable.bg_pill_navy_subtle)
+                btnStartStop.setTextColor(Color.parseColor("#FFFFFF"))
+                btnStartStop.text = "Disconnect"
+            }
+            running -> {
+                tvBadge.text = "Searching"
+                tvBadge.setTextColor(Color.parseColor("#162538"))
+                viewMintBar.alpha = 0.65f
+                tvStatus.text = "Looking for your Rizta S"
+                val label = AtherBleService.activeAdvertiseLabel.ifBlank { "Starting Bluetooth bridge" }
+                tvSubStatus.text = "Trying $label"
+                btnStartStop.setBackgroundResource(R.drawable.bg_pill_navy_subtle)
+                btnStartStop.setTextColor(Color.parseColor("#FFFFFF"))
+                btnStartStop.text = "Stop searching"
+            }
+            else -> {
+                tvBadge.text = "Offline"
+                tvBadge.setTextColor(Color.parseColor("#5B6472"))
+                viewMintBar.alpha = 0.25f
+                tvStatus.text = "Ready to ride"
+                tvSubStatus.text = "Start Bluetooth bridge when near scooter"
+                btnStartStop.setBackgroundResource(R.drawable.bg_pill_mint)
+                btnStartStop.setTextColor(Color.parseColor("#111418"))
+                btnStartStop.text = "Connect scooter"
+            }
+        }
+
+        if (OfflineNavEngine.isNavigating || OfflineNavEngine.currentInstruction.isNotBlank()) {
+            tvNavInstruction.text = OfflineNavEngine.currentInstruction
+            tvNavSummary.text = OfflineNavEngine.currentSummary
+            btnNavGo.text = if (OfflineNavEngine.isNavigating) "Stop" else "Route"
+        } else {
+            tvNavInstruction.text = "Share from Maps or enter a place"
+            tvNavSummary.text = "You can close Maps right after starting"
+            btnNavGo.text = "Route"
+        }
+
+        val title = AtherNotificationListener.currentTrackTitle
+        if (title.isNotBlank()) {
+            tvTrackTitle.text = title
+            val artist = AtherNotificationListener.currentTrackArtist
+            val stateLabel = if (AtherNotificationListener.isMediaPlaying) "Playing on earbuds" else "Paused"
+            tvTrackArtist.text = if (artist.isNotBlank()) "$artist, $stateLabel" else stateLabel
+            btnPlayPause.text = if (AtherNotificationListener.isMediaPlaying) "Pause" else "Play"
+        } else {
+            tvTrackTitle.text = "No active music"
+            tvTrackArtist.text = "Play Spotify on earbuds, control from dash"
+            btnPlayPause.text = "Play / Pause"
+        }
+
+        val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        val batteryOk = pm.isIgnoringBatteryOptimizations(packageName)
+        val missingCount = missingRuntimePermissions().size
+        tvPermSub.text = when {
+            missingCount > 0 -> "$missingCount permissions needed"
+            !batteryOk -> "Tap to set battery unrestricted"
+            else -> "All ready"
+        }
+
+        if (logsVisible) {
+            tvLogs.text = AtherBleService.logs.joinToString("\n")
+            scrollLogs.post { scrollLogs.fullScroll(ScrollView.FOCUS_DOWN) }
+        }
+    }
+
+    private fun renderSavedPlaces() {
+        savedPlacesContainer.removeAllViews()
+        val places = SavedPlacesStore.loadPlaces(this)
+        if (places.isEmpty()) {
+            val empty = TextView(this).apply {
+                text = "No saved places yet"
+                setTextColor(Color.parseColor("#8A94A6"))
+                textSize = 12f
+            }
+            savedPlacesContainer.addView(empty)
+            return
+        }
+        for (p in places) {
+            val chip = TextView(this).apply {
+                text = p.label
+                setBackgroundResource(R.drawable.bg_pill_chip)
+                setTextColor(Color.parseColor("#111418"))
+                textSize = 12f
+                setPadding(28, 14, 28, 14)
+                setOnClickListener {
+                    etDestination.setText(p.query)
+                    OfflineNavEngine.startNavigation(this@MainActivity, p.query)
+                }
+                setOnLongClickListener {
+                    val updated = SavedPlacesCodec.removeById(SavedPlacesStore.loadPlaces(this@MainActivity), p.id)
+                    SavedPlacesStore.savePlaces(this@MainActivity, updated)
+                    renderSavedPlaces()
+                    true
+                }
+            }
+            val lp = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = 16 }
+            savedPlacesContainer.addView(chip, lp)
+        }
+    }
+
+    private fun missingRuntimePermissions(): List<String> {
+        val perms = mutableListOf(
+            Manifest.permission.READ_PHONE_STATE,
+            Manifest.permission.ANSWER_PHONE_CALLS,
+            Manifest.permission.READ_CALL_LOG,
+            Manifest.permission.READ_CONTACTS,
+            Manifest.permission.SEND_SMS,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            perms += Manifest.permission.BLUETOOTH_CONNECT
+            perms += Manifest.permission.BLUETOOTH_ADVERTISE
+            perms += Manifest.permission.BLUETOOTH_SCAN
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            perms += Manifest.permission.POST_NOTIFICATIONS
+        }
+        return perms.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+    }
+
+    private fun requestAllPermissions() {
+        val missing = missingRuntimePermissions()
+        if (missing.isEmpty()) {
+            val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+            if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+                AtherBleService.log("Opening Battery settings — set Ather Companion to Unrestricted!")
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } else {
+                AtherBleService.log("All permissions & battery settings ready!")
+            }
+        } else {
+            requestPermissions(missing.toTypedArray(), 100)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        val denied = permissions.indices.filter { grantResults[it] != PackageManager.PERMISSION_GRANTED }
+            .map { permissions[it].substringAfterLast('.') }
+        if (denied.isEmpty()) {
+            AtherBleService.log("All runtime permissions granted!")
+        } else {
+            AtherBleService.log("Denied: $denied")
+        }
+    }
+}
