@@ -65,13 +65,14 @@ object OfflineNavEngine {
         private set
 
     private val stateLock = Any()
-    private val routeTracker = RouteTracker()
+    private val routeTracker = RouteTracker(offRouteThresholdMeters = 40.0)
     private var steps: List<NavStep> = emptyList()
     private var routePolyline: List<LatLon> = emptyList()
     private var stepIdx = 0
     private var routeGeneration = 0L
     private var isRerouting = false
     private var locationManager: LocationManager? = null
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
     @Volatile
     var isNavBannerOverrideActive = false
         private set
@@ -114,6 +115,11 @@ object OfflineNavEngine {
             locationManager?.removeUpdates(locationListener)
         } catch (_: Exception) {
         }
+        try {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        } catch (_: Exception) {
+        }
+        wakeLock = null
         return wasNavigating
     }
 
@@ -339,6 +345,18 @@ object OfflineNavEngine {
             val active = synchronized(stateLock) { isNavigating && gen == routeGeneration }
             if (!active) return@post
             val svc = AtherBleService.instance
+            if (svc != null) {
+                try {
+                    val pm = svc.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+                    if (pm != null && wakeLock == null) {
+                        wakeLock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "Pillion:NavWakeLock").apply {
+                            setReferenceCounted(false)
+                            acquire(4 * 60 * 60 * 1000L) // 4h safety cap
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }
             if (svc != null && AtherBleService.isScooterConnected) {
                 val initData = org.json.JSONObject().apply {
                     put("i", 0)
@@ -359,7 +377,7 @@ object OfflineNavEngine {
         AtherBleService.log("Nav started ($destLabel): ${route.steps.size} steps, ${route.polyline.size} pts. You can close Maps!")
     }
 
-    fun stopNavigation() {
+    fun stopNavigation(sendClearPacket: Boolean = true) {
         val wasNavigating = synchronized(stateLock) {
             currentInstruction = ""
             currentSummary = ""
@@ -374,7 +392,7 @@ object OfflineNavEngine {
                 val durMin = (((System.currentTimeMillis() - rideStartedAtMs).coerceAtLeast(60_000L)) / 60_000L).toInt()
                 RideHistoryStore.recordRide(svc, activeDestLabel, rideTotalDistM, durMin)
             }
-            if (svc != null && AtherBleService.isScooterConnected) {
+            if (sendClearPacket && svc != null && AtherBleService.isScooterConnected) {
                 val stopData = org.json.JSONObject().apply {
                     put("i", 0)
                     put("state", 0)
@@ -456,13 +474,24 @@ object OfflineNavEngine {
         }
         val etaMin = ceil(remSec / 60.0).toInt().coerceAtLeast(1)
 
-        if (currentIdx == snapshotSteps.size - 1 && distToTurn < 25) {
+        if (currentIdx == snapshotSteps.size - 1 && distToTurn < 35) {
             AtherBleService.log("Nav: Arrived at destination!")
             val svc = AtherBleService.instance
             if (svc != null && AtherBleService.isScooterConnected) {
                 svc.enqueue(6, AtherBleProtocol.buildTbtData(2, 0, 0, 0, 0))
+                svc.enqueue(2, AtherBleProtocol.buildMediaData("ARRIVED", "", true, 100f, 1f))
+                mainHandler.postDelayed({
+                    if (!isNavigating && AtherBleService.isScooterConnected) {
+                        val stopData = org.json.JSONObject().apply {
+                            put("i", 0)
+                            put("state", 0)
+                        }
+                        svc.enqueue(6, stopData)
+                        AtherNotificationListener.syncCurrentMedia()
+                    }
+                }, 6000L)
             }
-            stopNavigation()
+            stopNavigation(sendClearPacket = false)
             return
         }
         var rerouteTarget: Triple<Long, Double, Double>? = null
@@ -542,6 +571,10 @@ object OfflineNavEngine {
         AtherBleService.log("Nav: Off route — rerouting to ${destLabel.ifBlank { "destination" }}...")
         currentInstruction = "Off route — rerouting..."
         currentSummary = "Recalculating to ${destLabel.ifBlank { "destination" }}"
+        val svc = AtherBleService.instance
+        if (svc != null && AtherBleService.isScooterConnected) {
+            svc.enqueue(6, AtherBleProtocol.buildTbtData(3, 0, 0, 0, 0))
+        }
         notifyUi()
 
         thread(name = "AtherReroute") {
