@@ -46,6 +46,11 @@ class MainActivity : Activity() {
     private lateinit var btnTestNav: TextView
     private lateinit var btnTestCall: TextView
     private lateinit var btnToggleLogs: TextView
+    private lateinit var btnTokenHelper: TextView
+    private lateinit var btnForceRepair: TextView
+    private lateinit var btnNightMode: TextView
+    private lateinit var btnWaFallback: TextView
+    private lateinit var btnRideHistory: TextView
     private lateinit var scrollLogs: ScrollView
     private lateinit var tvLogs: TextView
 
@@ -86,6 +91,11 @@ class MainActivity : Activity() {
         btnTestNav = findViewById(R.id.btnTestNav)
         btnTestCall = findViewById(R.id.btnTestCall)
         btnToggleLogs = findViewById(R.id.btnToggleLogs)
+        btnTokenHelper = findViewById(R.id.btnTokenHelper)
+        btnForceRepair = findViewById(R.id.btnForceRepair)
+        btnNightMode = findViewById(R.id.btnNightMode)
+        btnWaFallback = findViewById(R.id.btnWaFallback)
+        btnRideHistory = findViewById(R.id.btnRideHistory)
         scrollLogs = findViewById(R.id.scrollLogs)
         tvLogs = findViewById(R.id.tvLogs)
 
@@ -210,6 +220,92 @@ class MainActivity : Activity() {
             scrollLogs.visibility = if (logsVisible) View.VISIBLE else View.GONE
             btnToggleLogs.text = if (logsVisible) "Hide log" else "Debug log"
             if (logsVisible) refreshUi()
+        }
+
+        val applyNightMode = { enabled: Boolean ->
+            val rootView = findViewById<View>(android.R.id.content)
+            rootView.setBackgroundColor(Color.parseColor(if (enabled) "#0B1220" else "#F4F5F7"))
+            window.statusBarColor = Color.parseColor(if (enabled) "#0B1220" else "#F4F5F7")
+            btnNightMode.text = if (enabled) "Night: On" else "Night: Off"
+        }
+        applyNightMode(prefs.getBoolean("night_mode", false))
+        btnNightMode.setOnClickListener {
+            val next = !prefs.getBoolean("night_mode", false)
+            prefs.edit().putBoolean("night_mode", next).apply()
+            applyNightMode(next)
+        }
+
+        val syncWaLabel = {
+            val on = prefs.getBoolean("wa_music_fallback", true)
+            btnWaFallback.text = if (on) "WA→Music: On" else "WA→Music: Off"
+        }
+        syncWaLabel()
+        btnWaFallback.setOnClickListener {
+            val next = !prefs.getBoolean("wa_music_fallback", true)
+            prefs.edit().putBoolean("wa_music_fallback", next).apply()
+            syncWaLabel()
+        }
+
+        val syncHistoryLabel = {
+            btnRideHistory.text = if (RideHistoryStore.isEnabled(this)) "History: On" else "History: Off"
+        }
+        syncHistoryLabel()
+        btnRideHistory.setOnClickListener {
+            if (!RideHistoryStore.isEnabled(this)) {
+                RideHistoryStore.setEnabled(this, true)
+                syncHistoryLabel()
+                AtherBleService.log("Local ride history enabled")
+            } else {
+                val rides = RideHistoryStore.loadRides(this)
+                val fmt = java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.getDefault())
+                val msg = if (rides.isEmpty()) {
+                    "No rides recorded yet."
+                } else {
+                    rides.joinToString("\n\n") { r ->
+                        val km = String.format(java.util.Locale.US, "%.1f km", r.distanceMeters / 1000f)
+                        "${r.destination}\n$km • ${r.durationMin} min • ${fmt.format(java.util.Date(r.timestampMs))}"
+                    }
+                }
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Ride History (Optional)")
+                    .setMessage(msg)
+                    .setPositiveButton("Close", null)
+                    .setNeutralButton("Clear") { _, _ -> RideHistoryStore.clear(this) }
+                    .setNegativeButton("Turn Off") { _, _ ->
+                        RideHistoryStore.setEnabled(this, false)
+                        syncHistoryLabel()
+                    }
+                    .show()
+            }
+        }
+
+        btnForceRepair.setOnClickListener {
+            isPairingMode = true
+            prefs.edit().putBoolean("pairing_mode", true).apply()
+            updateModeTabs()
+            if (AtherBleService.isRunning) {
+                startService(Intent(this, AtherBleService::class.java).apply { action = AtherBleService.ACTION_STOP })
+            }
+            AtherBleService.log("Reset to Pairing mode — tap Connect scooter to pair fresh.")
+        }
+
+        btnTokenHelper.setOnClickListener {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Scooter Pairing Key (0xFFA0)")
+                .setMessage(
+                    "1. Open the official Ather app once near your scooter (or scan with nRF Connect).\n" +
+                    "2. Look for BLE Service Data UUID 0xFFA0 and copy the 11-character ASCII token (or use your scooter's Bluetooth name).\n" +
+                    "3. Paste it below and tap Connect scooter."
+                )
+                .setPositiveButton("Paste Clipboard") { _, _ ->
+                    val cm = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    val clip = cm?.primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
+                    if (clip.isNotEmpty()) {
+                        etKey.setText(clip.take(11))
+                    }
+                }
+                .setNegativeButton("Close", null)
+                .show()
         }
 
         handleShareIntent(intent)

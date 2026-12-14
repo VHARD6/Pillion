@@ -77,6 +77,8 @@ object OfflineNavEngine {
         private set
 
     private var lastBannerOverride: String? = null
+    private var rideStartedAtMs = 0L
+    private var rideTotalDistM = 0
     private var lastSentAt = 0L
     private val mainHandler by lazy { android.os.Handler(Looper.getMainLooper()) }
 
@@ -318,6 +320,8 @@ object OfflineNavEngine {
             stepIdx = 0
             isRerouting = false
             lastSentAt = 0L
+            rideStartedAtMs = System.currentTimeMillis()
+            rideTotalDistM = route.steps.sumOf { it.distanceMeters }
             routeTracker.reset()
             isNavigating = true
             locationManager = lm
@@ -350,6 +354,10 @@ object OfflineNavEngine {
             lastBannerOverride = null
             isNavBannerOverrideActive = false
             val svc = AtherBleService.instance
+            if (svc != null) {
+                val durMin = (((System.currentTimeMillis() - rideStartedAtMs).coerceAtLeast(60_000L)) / 60_000L).toInt()
+                RideHistoryStore.recordRide(svc, activeDestLabel, rideTotalDistM, durMin)
+            }
             if (svc != null && AtherBleService.isScooterConnected) {
                 svc.enqueue(6, AtherBleProtocol.buildTbtData(17, 0, 0, 0, 0))
                 if (hadBanner) {
