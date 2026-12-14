@@ -848,10 +848,10 @@ object OfflineNavEngine {
 
         if (biasLat != null && biasLon != null) {
             return results
-                .sortedBy { RouteTracker.haversineMeters(biasLat, biasLon, it.lat, it.lon) }
+                .sortedBy { haversineMeters(biasLat, biasLon, it.lat, it.lon) }
                 .take(limit)
                 .map { c ->
-                    val km = RouteTracker.haversineMeters(biasLat, biasLon, c.lat, c.lon) / 1000.0
+                    val km = haversineMeters(biasLat, biasLon, c.lat, c.lon) / 1000.0
                     val distStr = if (km < 1.0) "${(km * 1000).toInt()} m" else String.format(Locale.US, "%.1f km", km)
                     c.copy(label = "${c.label} ($distStr)")
                 }
