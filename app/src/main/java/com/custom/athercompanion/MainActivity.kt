@@ -291,11 +291,14 @@ class MainActivity : Activity() {
 
         btnTokenHelper.setOnClickListener {
             android.app.AlertDialog.Builder(this)
-                .setTitle("Scooter Pairing Key (0xFFA0)")
+                .setTitle("How to find your Pairing Key")
                 .setMessage(
-                    "1. Open the official Ather app once near your scooter (or scan with nRF Connect).\n" +
-                    "2. Look for BLE Service Data UUID 0xFFA0 and copy the 11-character ASCII token (or use your scooter's Bluetooth name).\n" +
-                    "3. Paste it below and tap Connect scooter."
+                    "1. Open the official Ather app and look at your scooter's name.\n" +
+                    "2. Type your scooter's name here (up to 11 letters, no spaces).\n\n" +
+                    "Example:\n" +
+                    "• If your scooter name is \"Rizta Scooter\", type: RiztaScoote (first 11 letters)\n" +
+                    "• If your scooter name is shorter (like \"Rizta\"), just type: Rizta\n\n" +
+                    "3. Tap Connect scooter."
                 )
                 .setPositiveButton("Paste Clipboard") { _, _ ->
                     val cm = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager
