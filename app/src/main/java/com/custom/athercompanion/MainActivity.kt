@@ -290,7 +290,16 @@ class MainActivity : Activity() {
                 tvBadge.setTextColor(Color.parseColor("#5B6472"))
                 viewMintBar.alpha = 0.25f
                 tvStatus.text = "Ready to ride"
-                tvSubStatus.text = "Start Bluetooth bridge when near scooter"
+                val prefs = getSharedPreferences("ather_companion", MODE_PRIVATE)
+                val lastMs = prefs.getLong("last_synced_ms", 0L)
+                val lastName = prefs.getString("last_synced_name", "")?.trim().orEmpty()
+                tvSubStatus.text = if (lastMs > 0L) {
+                    val fmt = java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.getDefault())
+                    val whenStr = fmt.format(java.util.Date(lastMs))
+                    if (lastName.isNotEmpty()) "Last synced: $whenStr ($lastName)" else "Last synced: $whenStr"
+                } else {
+                    "Start Bluetooth bridge when near scooter"
+                }
                 btnStartStop.setBackgroundResource(R.drawable.bg_pill_mint)
                 btnStartStop.setTextColor(Color.parseColor("#111418"))
                 btnStartStop.text = "Connect scooter"

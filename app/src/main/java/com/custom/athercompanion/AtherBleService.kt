@@ -362,6 +362,10 @@ class AtherBleService : Service() {
             if (status == BluetoothGatt.GATT_SUCCESS && !isScooterConnected) {
                 isScooterConnected = true
                 connectedDeviceName = device?.name ?: device?.address ?: "Ather Scooter"
+                getSharedPreferences("ather_companion", MODE_PRIVATE).edit()
+                    .putLong("last_synced_ms", System.currentTimeMillis())
+                    .putString("last_synced_name", connectedDeviceName)
+                    .apply()
                 log("Handshake ACK! Connected to $connectedDeviceName (MTU=$negotiatedMtu)")
                 updateNotification("Connected to $connectedDeviceName")
                 AtherNotificationListener.syncCurrentMedia()
