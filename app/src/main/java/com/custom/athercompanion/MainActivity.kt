@@ -56,6 +56,7 @@ class MainActivity : Activity() {
 
     private var isPairingMode = true
     private var logsVisible = false
+    private var pulseAnimator: android.animation.ObjectAnimator? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -341,7 +342,23 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         AtherBleService.onStateChanged = null
+        stopPulse()
         super.onPause()
+    }
+
+    private fun startPulse(minAlpha: Float, maxAlpha: Float) {
+        if (pulseAnimator?.isRunning == true) return
+        pulseAnimator = android.animation.ObjectAnimator.ofFloat(viewMintBar, View.ALPHA, minAlpha, maxAlpha).apply {
+            duration = 1100L
+            repeatMode = android.animation.ValueAnimator.REVERSE
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            start()
+        }
+    }
+
+    private fun stopPulse() {
+        pulseAnimator?.cancel()
+        pulseAnimator = null
     }
 
     private fun updateModeTabs() {
@@ -366,9 +383,10 @@ class MainActivity : Activity() {
             connected -> {
                 tvBadge.text = "Connected"
                 tvBadge.setTextColor(Color.parseColor("#15803D"))
+                stopPulse()
                 viewMintBar.alpha = 1.0f
                 tvStatus.text = "Connected to ${AtherBleService.connectedDeviceName}"
-                tvSubStatus.text = "Navigation, Spotify, and calls active"
+                tvSubStatus.text = "Navigation, music & calls active"
                 btnStartStop.setBackgroundResource(R.drawable.bg_pill_navy_subtle)
                 btnStartStop.setTextColor(Color.parseColor("#FFFFFF"))
                 btnStartStop.text = "Disconnect"
@@ -376,7 +394,7 @@ class MainActivity : Activity() {
             running -> {
                 tvBadge.text = "Searching"
                 tvBadge.setTextColor(Color.parseColor("#162538"))
-                viewMintBar.alpha = 0.65f
+                startPulse(0.35f, 1.0f)
                 tvStatus.text = "Looking for your Rizta S"
                 val label = AtherBleService.activeAdvertiseLabel.ifBlank { "Starting Bluetooth bridge" }
                 tvSubStatus.text = "Trying $label"
@@ -387,6 +405,7 @@ class MainActivity : Activity() {
             else -> {
                 tvBadge.text = "Offline"
                 tvBadge.setTextColor(Color.parseColor("#5B6472"))
+                stopPulse()
                 viewMintBar.alpha = 0.25f
                 tvStatus.text = "Ready to ride"
                 val prefs = getSharedPreferences("ather_companion", MODE_PRIVATE)
@@ -397,7 +416,7 @@ class MainActivity : Activity() {
                     val whenStr = fmt.format(java.util.Date(lastMs))
                     if (lastName.isNotEmpty()) "Last synced: $whenStr ($lastName)" else "Last synced: $whenStr"
                 } else {
-                    "Start Bluetooth bridge when near scooter"
+                    "Tap Connect scooter when near your Rizta S"
                 }
                 btnStartStop.setBackgroundResource(R.drawable.bg_pill_mint)
                 btnStartStop.setTextColor(Color.parseColor("#111418"))
@@ -410,8 +429,8 @@ class MainActivity : Activity() {
             tvNavSummary.text = OfflineNavEngine.currentSummary
             btnNavGo.text = if (OfflineNavEngine.isNavigating) "Stop" else "Route"
         } else {
-            tvNavInstruction.text = "Share from Maps or enter a place"
-            tvNavSummary.text = "You can close Maps right after starting"
+            tvNavInstruction.text = "Where to?"
+            tvNavSummary.text = "Pick on map, type a place, or share from Maps"
             btnNavGo.text = "Route"
         }
 

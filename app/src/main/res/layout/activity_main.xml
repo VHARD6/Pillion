@@ -8,6 +8,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:animateLayoutChanges="true"
         android:orientation="vertical"
         android:paddingHorizontal="20dp"
         android:paddingTop="20dp"
@@ -139,21 +140,14 @@
                     android:textColor="#111418"
                     android:textSize="16sp"
                     android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="GPS only"
-                    android:textColor="#636C7A"
-                    android:textSize="12sp" />
             </LinearLayout>
 
             <TextView
                 android:id="@+id/tvNavInstruction"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="Share from Maps or enter a place"
+                android:layout_marginTop="4dp"
+                android:text="Where to?"
                 android:textColor="#111418"
                 android:textSize="14sp" />
 
@@ -162,7 +156,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="You can close Maps right after starting"
+                android:text="Pick on map, type a place, or share from Maps"
                 android:textColor="#636C7A"
                 android:textSize="12sp" />
 

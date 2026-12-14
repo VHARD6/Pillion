@@ -171,11 +171,11 @@ object OfflineNavEngine {
                 startRouteWithCoordinates(lm, origin, dest.first, dest.second, label, gen)
             } catch (e: Exception) {
                 if (isStaleGeneration(gen)) return@thread
-                val msg = "${e.javaClass.simpleName}: ${e.message}"
+                val msg = friendlyError(e)
                 AtherBleService.log("Nav error: $msg")
                 synchronized(stateLock) {
                     if (gen != routeGeneration) return@thread
-                    currentInstruction = "Route error"
+                    currentInstruction = "Could not start route"
                     currentSummary = msg
                 }
                 notifyUi()
@@ -190,8 +190,8 @@ object OfflineNavEngine {
             AtherBleService.log("Nav: invalid coordinates ($lat, $lon)")
             synchronized(stateLock) {
                 if (gen != routeGeneration) return
-                currentInstruction = "Invalid destination"
-                currentSummary = "Coordinates out of range"
+                currentInstruction = "Invalid location"
+                currentSummary = "Pick a valid point on the map"
             }
             notifyUi()
             return
@@ -201,7 +201,7 @@ object OfflineNavEngine {
             String.format(Locale.US, "%.4f, %.4f", lat, lon)
         }
         AtherBleService.log("Nav: routing to '$displayLabel' ($lat, $lon)...")
-        currentInstruction = "Fetching route..."
+        currentInstruction = "Finding route..."
         currentSummary = "To $displayLabel"
         notifyUi()
 
@@ -214,8 +214,8 @@ object OfflineNavEngine {
                 if (origin == null) {
                     synchronized(stateLock) {
                         if (gen != routeGeneration) return@thread
-                        currentInstruction = "No GPS fix yet"
-                        currentSummary = "Enable Location & wait a few seconds"
+                        currentInstruction = "Waiting for GPS"
+                        currentSummary = "Turn on Location and step outdoors for a fix"
                     }
                     AtherBleService.log("Nav: waiting for GPS fix (enable Location)")
                     notifyUi()
@@ -225,16 +225,24 @@ object OfflineNavEngine {
                 startRouteWithCoordinates(lm, origin, lat, lon, displayLabel, gen)
             } catch (e: Exception) {
                 if (isStaleGeneration(gen)) return@thread
-                val msg = "${e.javaClass.simpleName}: ${e.message}"
+                val msg = friendlyError(e)
                 AtherBleService.log("Nav error: $msg")
                 synchronized(stateLock) {
                     if (gen != routeGeneration) return@thread
-                    currentInstruction = "Route error"
+                    currentInstruction = "Could not start route"
                     currentSummary = msg
                 }
                 notifyUi()
             }
         }
+    }
+
+    private fun friendlyError(e: Throwable): String = when (e) {
+        is java.net.UnknownHostException -> "No internet connection — check data or Wi-Fi"
+        is java.net.SocketTimeoutException -> "Route server took too long — try again"
+        is java.net.ConnectException -> "Could not reach route server — try again"
+        is SecurityException -> "Location permission is needed for navigation"
+        else -> e.message?.takeIf { it.isNotBlank() && !it.contains("Exception") } ?: "Unable to fetch route — try again"
     }
 
     private fun acquireOriginLocation(
