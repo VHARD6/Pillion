@@ -765,6 +765,15 @@ object OfflineNavEngine {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
 
+        val gmapHits = queryGoogleMapsTbm(q, biasLat, biasLon, limit)
+        if (gmapHits.isNotEmpty()) {
+            return if (biasLat != null && biasLon != null) {
+                rankAndFormat(gmapHits, biasLat, biasLon, limit)
+            } else {
+                gmapHits.take(limit)
+            }
+        }
+
         if (biasLat != null && biasLon != null) {
             val delta = 0.45 // ~50 km radius
             val minLat = MapTileMath.clampIndiaLat(biasLat - delta)
@@ -938,6 +947,69 @@ object OfflineNavEngine {
         } catch (_: Exception) {
         }
 
+        return results
+    }
+
+    private fun queryGoogleMapsTbm(
+        q: String,
+        biasLat: Double?,
+        biasLon: Double?,
+        limit: Int
+    ): List<PlaceCandidate> {
+        val results = mutableListOf<PlaceCandidate>()
+        try {
+            val encoded = URLEncoder.encode(q, "UTF-8")
+            val sll = if (biasLat != null && biasLon != null) "&sll=$biasLat,$biasLon" else ""
+            val url = "https://www.google.com/search?tbm=map&hl=en&gl=in&q=$encoded$sll"
+            var conn: HttpURLConnection? = null
+            val body = try {
+                conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    setRequestProperty(
+                        "User-Agent",
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+                    )
+                    connectTimeout = 4500
+                    readTimeout = 4500
+                }
+                if (conn.responseCode != 200) return emptyList()
+                conn.inputStream.bufferedReader().readText()
+            } finally {
+                conn?.disconnect()
+            }
+
+            val cleanJson = body.removePrefix(")]}'").trimStart()
+            val root = org.json.JSONArray(cleanJson)
+            val items = root.optJSONArray(0)?.optJSONArray(1) ?: return emptyList()
+            for (i in 0 until items.length()) {
+                if (results.size >= limit) break
+                val entry = items.optJSONArray(i) ?: continue
+                val place = entry.optJSONArray(14) ?: continue
+                val coords = place.optJSONArray(9) ?: continue
+                val lat = coords.optDouble(2, Double.NaN)
+                val lon = coords.optDouble(3, Double.NaN)
+                if (!lat.isFinite() || !lon.isFinite()) continue
+                if (lat !in MapTileMath.INDIA_MIN_LAT..MapTileMath.INDIA_MAX_LAT ||
+                    lon !in MapTileMath.INDIA_MIN_LON..MapTileMath.INDIA_MAX_LON
+                ) continue
+
+                val addrArr = place.optJSONArray(2)
+                val addrParts = mutableListOf<String>()
+                if (addrArr != null) {
+                    for (j in 0 until addrArr.length()) {
+                        val part = addrArr.optString(j, "").trim()
+                        if (part.isNotEmpty()) addrParts += part
+                    }
+                }
+                val detail = addrParts.joinToString(", ")
+                val rawName = place.optString(11, "").trim()
+                val label = rawName.ifEmpty { addrParts.firstOrNull().orEmpty() }.ifEmpty { "Pinned Place" }.take(34)
+                val duplicate = results.any { kotlin.math.abs(it.lat - lat) < 0.0003 && kotlin.math.abs(it.lon - lon) < 0.0003 }
+                if (!duplicate) {
+                    results += PlaceCandidate(label, detail.ifEmpty { label }, lat, lon)
+                }
+            }
+        } catch (_: Exception) {
+        }
         return results
     }
 }
