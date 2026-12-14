@@ -847,12 +847,17 @@ object OfflineNavEngine {
         }
 
         if (biasLat != null && biasLon != null) {
+            fun distM(lat: Double, lon: Double): Float {
+                val out = FloatArray(1)
+                Location.distanceBetween(biasLat, biasLon, lat, lon, out)
+                return out[0]
+            }
             return results
-                .sortedBy { haversineMeters(biasLat, biasLon, it.lat, it.lon) }
+                .sortedBy { distM(it.lat, it.lon) }
                 .take(limit)
                 .map { c ->
-                    val km = haversineMeters(biasLat, biasLon, c.lat, c.lon) / 1000.0
-                    val distStr = if (km < 1.0) "${(km * 1000).toInt()} m" else String.format(Locale.US, "%.1f km", km)
+                    val m = distM(c.lat, c.lon)
+                    val distStr = if (m < 1000f) "${m.toInt()} m" else String.format(Locale.US, "%.1f km", m / 1000f)
                     c.copy(label = "${c.label} ($distStr)")
                 }
         }
