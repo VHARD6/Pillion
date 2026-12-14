@@ -80,6 +80,8 @@ object OfflineNavEngine {
     private var lastBannerOverride: String? = null
     private var rideStartedAtMs = 0L
     private var rideTotalDistM = 0
+    private var lastTrackedStepIdx = -1
+    private var minDistToTurnForStep = Int.MAX_VALUE
     private var lastSentAt = 0L
     private val mainHandler by lazy { android.os.Handler(Looper.getMainLooper()) }
 
@@ -110,6 +112,8 @@ object OfflineNavEngine {
         activeDestLon = null
         activeDestLabel = ""
         lastSentAt = 0L
+        lastTrackedStepIdx = -1
+        minDistToTurnForStep = Int.MAX_VALUE
         routeTracker.reset()
         try {
             locationManager?.removeUpdates(locationListener)
@@ -501,6 +505,13 @@ object OfflineNavEngine {
         val reroutingActive: Boolean
         synchronized(stateLock) {
             if (!isNavigating || gen != routeGeneration) return
+            if (currentIdx != lastTrackedStepIdx) {
+                lastTrackedStepIdx = currentIdx
+                minDistToTurnForStep = distToTurn
+            } else if (accOk && distToTurn < minDistToTurnForStep) {
+                minDistToTurnForStep = distToTurn
+            }
+            val movingAwayFromTurn = accOk && distToTurn > minDistToTurnForStep + 35
             val accuracy = if (loc.hasAccuracy()) loc.accuracy else null
             val decision = routeTracker.evaluateLocation(
                 lat = loc.latitude,
@@ -512,7 +523,7 @@ object OfflineNavEngine {
             )
             val dLat = activeDestLat
             val dLon = activeDestLon
-            if (decision == RerouteDecision.TRIGGER_REROUTE && dLat != null && dLon != null && !isRerouting) {
+            if ((decision == RerouteDecision.TRIGGER_REROUTE || movingAwayFromTurn) && dLat != null && dLon != null && !isRerouting) {
                 isRerouting = true
                 rerouteTarget = Triple(routeGeneration, dLat, dLon)
                 rerouteLabel = activeDestLabel
