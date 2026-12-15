@@ -84,6 +84,8 @@ object OfflineNavEngine {
     private var minDistToTurnForStep = Int.MAX_VALUE
     private var lastSentAt = 0L
     private var lastSentTbtKey = ""
+    @Volatile
+    private var usingLiveTraffic = false
     private val mainHandler by lazy { android.os.Handler(Looper.getMainLooper()) }
 
     private fun notifyUi() {
@@ -481,8 +483,8 @@ object OfflineNavEngine {
             remDist += snapshotSteps[i].distanceMeters
             remSec += snapshotSteps[i].durationSec
         }
-        val realisticSec = maxOf(remSec * 1.65, remDist / 7.5)
-        val etaMin = ceil(realisticSec / 60.0).toInt().coerceAtLeast(1)
+        val effectiveSec = if (usingLiveTraffic) remSec else maxOf(remSec * 1.65, remDist / 7.5)
+        val etaMin = ceil(effectiveSec / 60.0).toInt().coerceAtLeast(1)
 
         if (currentIdx == snapshotSteps.size - 1 && distToTurn < 35) {
             AtherBleService.log("Nav: Arrived at destination!")
@@ -776,7 +778,96 @@ object OfflineNavEngine {
         return current
     }
 
+    private fun fetchTomTomRoute(lat1: Double, lon1: Double, lat2: Double, lon2: Double, apiKey: String): OsrmRouteResult? {
+        var conn: HttpURLConnection? = null
+        return try {
+            val encodedKey = URLEncoder.encode(apiKey, "UTF-8")
+            val url = "https://api.tomtom.com/routing/1/calculateRoute/$lat1,$lon1:$lat2,$lon2/json?key=$encodedKey&traffic=true&travelMode=motorcycle&instructionsType=tagged&language=en-GB"
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                setRequestProperty("User-Agent", "Pillion-Android/2.0")
+                connectTimeout = 8000
+                readTimeout = 8000
+            }
+            if (conn.responseCode != 200) return null
+            val root = JSONObject(conn.inputStream.bufferedReader().readText())
+            val route0 = root.optJSONArray("routes")?.optJSONObject(0) ?: return null
+            val leg0 = route0.optJSONArray("legs")?.optJSONObject(0) ?: return null
+
+            val polyline = mutableListOf<LatLon>()
+            val pts = leg0.optJSONArray("points")
+            if (pts != null) {
+                for (i in 0 until pts.length()) {
+                    val p = pts.optJSONObject(i) ?: continue
+                    val lat = p.optDouble("latitude", Double.NaN)
+                    val lon = p.optDouble("longitude", Double.NaN)
+                    if (lat.isFinite() && lon.isFinite()) polyline += LatLon(lat, lon)
+                }
+            }
+
+            val instrs = route0.optJSONObject("guidance")?.optJSONArray("instructions") ?: return null
+            val outSteps = mutableListOf<NavStep>()
+            for (i in 0 until instrs.length()) {
+                val ins = instrs.optJSONObject(i) ?: continue
+                val pt = ins.optJSONObject("point") ?: continue
+                val lat = pt.optDouble("latitude", Double.NaN)
+                val lon = pt.optDouble("longitude", Double.NaN)
+                if (!lat.isFinite() || !lon.isFinite()) continue
+
+                val nextIns = if (i + 1 < instrs.length()) instrs.optJSONObject(i + 1) else null
+                val curOffset = ins.optInt("routeOffsetInMeters", 0)
+                val nextOffset = nextIns?.optInt("routeOffsetInMeters", curOffset) ?: curOffset
+                val stepDist = (nextOffset - curOffset).coerceAtLeast(0)
+
+                val curTime = ins.optInt("travelTimeInSeconds", 0)
+                val nextTime = nextIns?.optInt("travelTimeInSeconds", curTime) ?: curTime
+                val stepDur = (nextTime - curTime).coerceAtLeast(0).toDouble()
+
+                val man = ins.optString("maneuver", "")
+                val exit = ins.optInt("roundaboutExitNumber", 0).coerceIn(0, 7)
+                val msg = ins.optString("message", man).replace(Regex("<[^>]+>"), "").trim()
+                val icon = mapTomTomManeuver(man)
+                outSteps += NavStep(lat, lon, icon, exit, stepDist, stepDur, msg)
+            }
+            if (outSteps.isEmpty()) null else OsrmRouteResult(outSteps, if (polyline.isNotEmpty()) polyline else outSteps.map { LatLon(it.lat, it.lon) })
+        } catch (e: Exception) {
+            AtherBleService.log("TomTom fallback to OSRM: ${e.message}")
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun mapTomTomManeuver(man: String): Int = when (man) {
+        "ARRIVE", "ARRIVE_LEFT", "ARRIVE_RIGHT" -> 2
+        "ROUNDABOUT_LEFT" -> 13
+        "ROUNDABOUT_RIGHT" -> 14
+        "ROUNDABOUT_CROSS", "ROUNDABOUT_BACK" -> 12
+        "TURN_LEFT" -> 10
+        "TURN_RIGHT" -> 11
+        "KEEP_LEFT", "BEAR_LEFT" -> 17
+        "KEEP_RIGHT", "BEAR_RIGHT" -> 18
+        "SHARP_LEFT" -> 19
+        "SHARP_RIGHT" -> 20
+        "MAKE_UTURN" -> 15
+        "TAKE_EXIT", "MOTORWAY_EXIT_LEFT", "MOTORWAY_EXIT_RIGHT" -> 23
+        else -> 9
+    }
+
     private fun fetchOsrmRoute(lat1: Double, lon1: Double, lat2: Double, lon2: Double): OsrmRouteResult {
+        val ttKey = AtherBleService.instance
+            ?.getSharedPreferences("ather_companion", Context.MODE_PRIVATE)
+            ?.getString("tomtom_api_key", "")
+            ?.trim()
+            .orEmpty()
+        if (ttKey.isNotEmpty()) {
+            val ttRoute = fetchTomTomRoute(lat1, lon1, lat2, lon2, ttKey)
+            if (ttRoute != null) {
+                usingLiveTraffic = true
+                AtherBleService.log("Nav: TomTom live-traffic route ready")
+                return ttRoute
+            }
+        }
+        usingLiveTraffic = false
         val urls = listOf(
             "https://router.project-osrm.org/route/v1/driving/$lon1,$lat1;$lon2,$lat2?steps=true&overview=full&geometries=geojson",
             "https://routing.openstreetmap.de/routed-car/route/v1/driving/$lon1,$lat1;$lon2,$lat2?steps=true&overview=full&geometries=geojson"

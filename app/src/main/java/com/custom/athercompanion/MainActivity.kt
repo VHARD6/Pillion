@@ -35,6 +35,8 @@ class MainActivity : Activity() {
     private lateinit var savedPlacesContainer: android.widget.LinearLayout
     private lateinit var etQuickReplySms: EditText
     private lateinit var btnSaveSms: TextView
+    private lateinit var etTomTomKey: EditText
+    private lateinit var btnSaveTomTomKey: TextView
     private lateinit var tvTrackTitle: TextView
     private lateinit var tvTrackArtist: TextView
     private lateinit var btnPrev: TextView
@@ -81,6 +83,8 @@ class MainActivity : Activity() {
         savedPlacesContainer = findViewById(R.id.savedPlacesContainer)
         etQuickReplySms = findViewById(R.id.etQuickReplySms)
         btnSaveSms = findViewById(R.id.btnSaveSms)
+        etTomTomKey = findViewById(R.id.etTomTomKey)
+        btnSaveTomTomKey = findViewById(R.id.btnSaveTomTomKey)
         tvTrackTitle = findViewById(R.id.tvTrackTitle)
         tvTrackArtist = findViewById(R.id.tvTrackArtist)
         btnPrev = findViewById(R.id.btnPrev)
@@ -103,10 +107,17 @@ class MainActivity : Activity() {
         val prefs = getSharedPreferences("ather_companion", MODE_PRIVATE)
         etKey.setText(prefs.getString("key", ""))
         etQuickReplySms.setText(SavedPlacesStore.getQuickReplySms(this))
+        etTomTomKey.setText(prefs.getString("tomtom_api_key", ""))
         isPairingMode = prefs.getBoolean("pairing_mode", true)
         updateModeTabs()
         renderSavedPlaces()
         UpdateChecker.checkForUpdates(this)
+
+        btnSaveTomTomKey.setOnClickListener {
+            val k = etTomTomKey.text.toString().trim()
+            prefs.edit().putString("tomtom_api_key", k).apply()
+            AtherBleService.log(if (k.isEmpty()) "TomTom key cleared (using OSRM)" else "TomTom live-traffic key saved")
+        }
 
         btnSavePlace.setOnClickListener {
             val q = etDestination.text.toString().trim()
