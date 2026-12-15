@@ -676,6 +676,9 @@ class AtherBleService : Service() {
         if (t == 2 || t == 6) {
             txQueue.removeAll { it.serviceUuid == svcUuid }
         }
+        while (txQueue.size >= 8) {
+            txQueue.poll()
+        }
         txQueue.offer(TxItem(svcUuid, payload))
         drainQueue()
     }

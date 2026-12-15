@@ -83,6 +83,7 @@ object OfflineNavEngine {
     private var lastTrackedStepIdx = -1
     private var minDistToTurnForStep = Int.MAX_VALUE
     private var lastSentAt = 0L
+    private var lastSentTbtKey = ""
     private val mainHandler by lazy { android.os.Handler(Looper.getMainLooper()) }
 
     private fun notifyUi() {
@@ -547,11 +548,17 @@ object OfflineNavEngine {
         currentSummary = "ETA ${etaMin}m • ${String.format(Locale.US, "%.1f", remDist / 1000f)} km left"
         notifyUi()
 
+        val tbtKey = "${next.icon}|$roundedDistToTurn|$etaMin|${DashFormatter.roundAtherDistance(remDist)}|${next.exit}"
         val shouldSendBle = synchronized(stateLock) {
             if (!isNavigating || gen != routeGeneration) {
                 false
-            } else if (now - lastSentAt >= 2000L) {
+            } else if (tbtKey != lastSentTbtKey && now - lastSentAt >= 1500L) {
                 lastSentAt = now
+                lastSentTbtKey = tbtKey
+                true
+            } else if (now - lastSentAt >= 10_000L) {
+                lastSentAt = now
+                lastSentTbtKey = tbtKey
                 true
             } else {
                 false
