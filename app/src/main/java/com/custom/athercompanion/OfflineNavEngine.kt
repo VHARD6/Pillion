@@ -86,6 +86,7 @@ object OfflineNavEngine {
     private var lastSentTbtKey = ""
     @Volatile
     private var usingLiveTraffic = false
+    private var lastTrafficRefreshAtMs = 0L
     private val mainHandler by lazy { android.os.Handler(Looper.getMainLooper()) }
 
     private fun notifyUi() {
@@ -344,6 +345,7 @@ object OfflineNavEngine {
             isRerouting = false
             lastSentAt = 0L
             rideStartedAtMs = System.currentTimeMillis()
+            lastTrafficRefreshAtMs = rideStartedAtMs
             rideTotalDistM = route.steps.sumOf { it.distanceMeters }
             routeTracker.reset()
             isNavigating = true
@@ -546,6 +548,22 @@ object OfflineNavEngine {
             return
         }
 
+        val refreshTarget: Triple<Long, Double, Double>? = synchronized(stateLock) {
+            val dLat = activeDestLat
+            val dLon = activeDestLon
+            if (isNavigating && gen == routeGeneration && usingLiveTraffic &&
+                dLat != null && dLon != null && now - lastTrafficRefreshAtMs >= 180_000L
+            ) {
+                lastTrafficRefreshAtMs = now
+                Triple(gen, dLat, dLon)
+            } else {
+                null
+            }
+        }
+        if (refreshTarget != null) {
+            refreshTomTomTraffic(loc, refreshTarget.first, refreshTarget.second, refreshTarget.third)
+        }
+
         currentInstruction = "${next.instruction} (${roundedDistToTurn}m)"
         currentSummary = "ETA ${etaMin}m • ${String.format(Locale.US, "%.1f", remDist / 1000f)} km left"
         notifyUi()
@@ -634,6 +652,38 @@ object OfflineNavEngine {
                     }
                 }
                 AtherBleService.log("Nav reroute error: ${e.javaClass.simpleName}: ${e.message}")
+            }
+        }
+    }
+
+    private fun refreshTomTomTraffic(
+        originLoc: Location,
+        gen: Long,
+        destLat: Double,
+        destLon: Double
+    ) {
+        val ttKey = AtherBleService.instance
+            ?.getSharedPreferences("ather_companion", Context.MODE_PRIVATE)
+            ?.getString("tomtom_api_key", "")
+            ?.trim()
+            .orEmpty()
+        if (ttKey.isEmpty()) return
+        thread(name = "AtherTrafficRefresh", isDaemon = true) {
+            val route = fetchTomTomRoute(originLoc.latitude, originLoc.longitude, destLat, destLon, ttKey)
+                ?: return@thread
+            synchronized(stateLock) {
+                if (!isNavigating || gen != routeGeneration || isRerouting) return@thread
+                steps = route.steps
+                routePolyline = route.polyline
+                stepIdx = 0
+                lastTrackedStepIdx = -1
+                minDistToTurnForStep = Int.MAX_VALUE
+                lastSentTbtKey = ""
+            }
+            AtherBleService.log("Nav: TomTom live traffic & ETA refreshed")
+            mainHandler.post {
+                val active = synchronized(stateLock) { isNavigating && gen == routeGeneration }
+                if (active) updateProgress(originLoc)
             }
         }
     }
