@@ -112,11 +112,60 @@ class MainActivity : Activity() {
         updateModeTabs()
         renderSavedPlaces()
         UpdateChecker.checkForUpdates(this)
+        attachPressScale(
+            btnStartStop, btnNavGo, btnSavePlace, btnPickOnMap,
+            btnPrev, btnPlayPause, btnNext, btnSaveSms, btnSaveTomTomKey,
+            btnTokenHelper, btnForceRepair, btnNightMode, btnWaFallback,
+            btnRideHistory, btnPermissions, btnNotifAccess, btnTestNav,
+            btnTestCall, btnToggleLogs
+        )
 
         btnSaveTomTomKey.setOnClickListener {
             val k = etTomTomKey.text.toString().trim()
             prefs.edit().putString("tomtom_api_key", k).apply()
-            AtherBleService.log(if (k.isEmpty()) "TomTom key cleared (using OSRM)" else "TomTom live-traffic key saved")
+            if (k.isEmpty()) {
+                android.widget.Toast.makeText(this, "TomTom key cleared (using OSRM)", android.widget.Toast.LENGTH_SHORT).show()
+                AtherBleService.log("TomTom key cleared (using OSRM)")
+                return@setOnClickListener
+            }
+            btnSaveTomTomKey.text = "..."
+            kotlin.concurrent.thread(name = "tomtom-verify", isDaemon = true) {
+                var conn: java.net.HttpURLConnection? = null
+                val status = try {
+                    val enc = java.net.URLEncoder.encode(k, "UTF-8")
+                    val url = "https://api.tomtom.com/routing/1/calculateRoute/18.5204,73.8567:18.5304,73.8667/json?key=$enc&traffic=true&travelMode=motorcycle"
+                    conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 5000
+                        readTimeout = 5000
+                    }
+                    conn.responseCode
+                } catch (_: Exception) {
+                    -1
+                } finally {
+                    conn?.disconnect()
+                }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    when (status) {
+                        200 -> {
+                            btnSaveTomTomKey.text = "✓ OK"
+                            android.widget.Toast.makeText(this, "TomTom live traffic connected!", android.widget.Toast.LENGTH_SHORT).show()
+                            AtherBleService.log("TomTom live-traffic key verified (200 OK)")
+                        }
+                        401, 403 -> {
+                            btnSaveTomTomKey.text = "✗ Key"
+                            android.widget.Toast.makeText(this, "Invalid TomTom key or Routing API disabled", android.widget.Toast.LENGTH_LONG).show()
+                            AtherBleService.log("TomTom key rejected ($status)")
+                        }
+                        else -> {
+                            btnSaveTomTomKey.text = "Offline"
+                            android.widget.Toast.makeText(this, "Saved — could not reach TomTom (check internet)", android.widget.Toast.LENGTH_SHORT).show()
+                            AtherBleService.log("TomTom key saved (network status=$status)")
+                        }
+                    }
+                    btnSaveTomTomKey.postDelayed({ btnSaveTomTomKey.text = "Save" }, 2500L)
+                }
+            }
         }
 
         btnSavePlace.setOnClickListener {
@@ -364,6 +413,21 @@ class MainActivity : Activity() {
             repeatMode = android.animation.ValueAnimator.REVERSE
             repeatCount = android.animation.ValueAnimator.INFINITE
             start()
+        }
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun attachPressScale(vararg views: View) {
+        for (v in views) {
+            v.setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN ->
+                        view.animate().scaleX(0.95f).scaleY(0.95f).setDuration(60L).start()
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
+                        view.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
+                }
+                false
+            }
         }
     }
 
