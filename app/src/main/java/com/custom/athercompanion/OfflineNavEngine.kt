@@ -114,6 +114,8 @@ object OfflineNavEngine {
         lastSentAt = 0L
         lastTrackedStepIdx = -1
         minDistToTurnForStep = Int.MAX_VALUE
+        lastBannerOverride = null
+        isNavBannerOverrideActive = false
         routeTracker.reset()
         try {
             locationManager?.removeUpdates(locationListener)
@@ -478,7 +480,8 @@ object OfflineNavEngine {
             remDist += snapshotSteps[i].distanceMeters
             remSec += snapshotSteps[i].durationSec
         }
-        val etaMin = ceil(remSec / 60.0).toInt().coerceAtLeast(1)
+        val realisticSec = maxOf(remSec * 1.65, remDist / 7.5)
+        val etaMin = ceil(realisticSec / 60.0).toInt().coerceAtLeast(1)
 
         if (currentIdx == snapshotSteps.size - 1 && distToTurn < 35) {
             AtherBleService.log("Nav: Arrived at destination!")
@@ -603,6 +606,8 @@ object OfflineNavEngine {
                     steps = route.steps
                     routePolyline = route.polyline
                     stepIdx = 0
+                    lastTrackedStepIdx = -1
+                    minDistToTurnForStep = Int.MAX_VALUE
                     isRerouting = false
                     lastSentAt = 0L
                 }
