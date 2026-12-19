@@ -1053,7 +1053,7 @@ object OfflineNavEngine {
                 return rankAndFormat(local, biasLat, biasLon, limit)
             }
 
-            // Token fallback within the SAME 50 km local box (e.g. "mes mukunddas lohia college" -> "mes college", "mes")
+            // Token fallback within the SAME 50 km local box (e.g. "city engineering college" -> "city college", "city")
             val words = q.split(Regex("\\s+")).filter { it.length >= 2 }
             if (words.size >= 2) {
                 val subQueries = linkedSetOf(
