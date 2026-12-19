@@ -2,7 +2,12 @@
 
 **Pillion** is an ultra-lightweight, open-source Android companion app for the **Ather Rizta S (DeepView LCD)**. Built with zero AndroidX/Material dependencies (< 1 MB APK), it runs smoothly alongside Spotify even on 2–3 GB RAM phones.
 
-> **Disclaimer:** Independent community project, not affiliated with or endorsed by Ather Energy. Pillion only uses standard Bluetooth Low Energy (BLE) display packets—it does not modify scooter firmware, motor control, or riding modes.
+> **Safety & Disclaimer:** Use at your own risk. **Do not operate your phone while riding.** This is an independent, unofficial community project not affiliated with or endorsed by Ather Energy. Pillion uses standard Bluetooth Low Energy (BLE) display packets matching the Ather pairing flow and may stop working after future Ather firmware or app updates.
+
+---
+
+## Screenshots & Demo
+*Coming soon — feel free to add photos or a short clip of the Rizta S DeepView dash showing navigation, music, and alerts!*
 
 ---
 
@@ -10,7 +15,7 @@
 - **BLE Pairing & Auto-Reconnect:** Advertises the Ather pairing/AES reconnect service with automatic fallback cycling and continuous advertising after disconnect.
 - **Turn-by-Turn Navigation (No Google Maps Needed Open):**
   - **Optional TomTom Live-Traffic Routing:** Paste a free TomTom API key (2,500 req/day) for live-traffic motorcycle routes, accurate ETAs, and automatic 3-minute traffic refreshes.
-  - **Built-in OSRM Fallback:** Works out of the box with no API key required.
+  - **OSRM Fallback (Best-Effort):** Works out of the box with no API key required. *(The public OSRM demo servers have fair-use limits and do not include live traffic.)*
   - **Lightweight Map Pin Picker:** Pure-Android Canvas map (no WebView) to zoom, pan, and drop a pin on the exact society gate or building.
   - **Smart Auto-Reroute & Arrival:** Detects missed turns and U-turns, shows `REROUTE` on the dash, and holds `DESTINATION REACHED` for 6 seconds on arrival.
   - **Roundabout Exit & Street Hints:** Flashes `EXIT <N> <DIST>` and upcoming street names in the DeepView `t=2` Music zone, then restores your playing track.
@@ -23,11 +28,47 @@
 
 ---
 
+## Privacy & Network Calls
+Because this is a sideloaded APK that requests sensitive permissions, here is exactly how your data is handled:
+- **No analytics, no tracking, no accounts, no custom server.** Your saved places, quick-reply SMS, pairing key, TomTom API key, and optional ride history stay strictly on your phone.
+- **Why each permission is requested:**
+  - **Bluetooth:** Communicate with your scooter over BLE.
+  - **Location:** Live GPS for turn-by-turn navigation (and required by Android for BLE).
+  - **Phone / Call Log / Contacts:** Display caller ID and answer/decline calls from the handlebar.
+  - **SMS:** Send your quick-reply message *only* when you decline a call with SMS.
+  - **Notification Access:** Read active Spotify/media track info and WhatsApp alert previews locally to forward over BLE.
+- **Only outbound network calls made by the app:**
+  - **Routing:** `router.project-osrm.org` / `routing.openstreetmap.de` (best-effort fallback), or `api.tomtom.com` *(only if you add your own TomTom key)*.
+  - **Place search (when you search):** `www.google.com/search?tbm=map`, `geocode.arcgis.com`, `photon.komoot.io`, `nominatim.openstreetmap.org`.
+  - **Map tiles (when Map Pin Picker is open):** `tile.openstreetmap.org`.
+  - **Update check (once on app open):** `api.github.com/repos/VHARD6/Pillion/releases/latest`.
+
+---
+
+## Tested On
+- **Scooter:** Ather Rizta S (DeepView LCD). *(Ather 450S also uses DeepView, so it may work, but it has **not** been tested yet.)*
+- **Android:** Requires Android 8.0+ (`minSdk = 26`, `targetSdk = 35`), designed for low-RAM (2–3 GB) phones.
+
+---
+
+## Known Issues
+- **No live traffic on OSRM:** Without an optional TomTom API key, routing uses public OSRM servers (best-effort, no live traffic or roadblocks).
+- **Mute/Unmute & some handlebar codes:** Depending on scooter firmware, the dash `MUTE/UNMUTE` buttons may send different RX bytes not yet mapped.
+- **Bluetooth auto-reconnect quirks:** Some Android devices may occasionally need **Force re-pair** if Android's Bluetooth cache gets stuck.
+- **450S untested:** Confirmed on Rizta S only.
+
+---
+
 ## Step-by-Step Setup
 
 ### 1. Download & Install
 1. Go to [**Releases**](https://github.com/VHARD6/Pillion/releases) and download the latest `Pillion-v*.apk`.
 2. Tap the APK to install (allow *Install unknown apps* if prompted).
+
+**Optional APK Checksum (`Pillion-v2.1-lite.apk`):**
+```text
+SHA-256: A07003BDD68AF4710BAFC96ABD8499AB4E2006F7DC8E7523DA0214B5CFBEF78D
+```
 
 ### 2. Grant Permissions
 1. Open **Pillion** and tap **Permissions**.
@@ -51,18 +92,19 @@
    - If Android's Bluetooth cache ever gets stuck, tap **Force re-pair**.
 
 ### 5. (Optional) Add Live Traffic with a Free TomTom API Key
-OSRM works out of the box with no key, but **TomTom** adds live traffic, roadblocks, and accurate ETAs (free **2,500 requests/day**, no credit card required—a 30-minute ride uses ~10 requests).
+OSRM works out of the box with no key (best-effort), while **TomTom** adds live traffic, roadblocks, and accurate ETAs (free **2,500 requests/day**, no credit card required—a 30-minute ride uses ~10 requests).
 1. Sign up at **[developer.tomtom.com](https://developer.tomtom.com/)** (Freemium plan).
 2. Open **Dashboard → Keys → Create key**, give it a name (e.g., `Pillion`), and check **Routing API**. *(Leave Domain whitelisting **OFF**.)*
 3. Copy your key, paste it into **"TomTom API key (optional, live traffic)"** in Pillion, and tap **Save**.
 4. The button will verify the key live and show **`✓ OK`** when connected.
 
 ### 6. Start Navigating
-You have three ways to set a destination (and you can **close Google Maps** right after):
+You have **three ways** to set a destination (and you can **close Google Maps** right after):
 1. **Pick on Map (Recommended for exact gates/buildings):** Tap **Pick exact gate / building on Map**, search or pan/pinch-zoom to the exact gate, and tap **Confirm Pin**.
 2. **Search or Paste:** Type a place name, coordinates, or Maps link and tap **Route**.
 3. **Share from Google Maps:** In Google Maps, tap **Share → Pillion**.
-4. Tap **Save** to add the current destination (or pinned gate coordinates) to your **1-tap Saved Places**. Long-press a saved chip to delete it.
+
+> **Saving Places:** Tap **Save** to add the current destination (or pinned gate coordinates) to your **1-tap Saved Places**. Long-press a saved chip to delete it.
 
 ---
 
