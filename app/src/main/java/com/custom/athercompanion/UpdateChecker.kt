@@ -39,6 +39,7 @@ object UpdateChecker {
                 if (conn.responseCode != 200) return@thread
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
                 val json = JSONObject(body)
+                if (json.optBoolean("draft", false) || json.optBoolean("prerelease", false)) return@thread
                 val latestTag = json.optString("tag_name", "").trim()
                 if (latestTag.isEmpty()) return@thread
 
@@ -58,7 +59,7 @@ object UpdateChecker {
                 }
 
                 val currentVer = getInstalledVersionName(activity)
-                if (!isNewerVersion(latestTag, currentVer)) return@thread
+                if (currentVer.isEmpty() || !isNewerVersion(latestTag, currentVer)) return@thread
 
                 val prefs = activity.getSharedPreferences(PREFS_NAME, Activity.MODE_PRIVATE)
                 val skippedTag = prefs.getString(PREF_SKIPPED_TAG, "")
@@ -85,9 +86,9 @@ object UpdateChecker {
             } else {
                 pm.getPackageInfo(activity.packageName, 0)
             }
-            info.versionName ?: "2.0-lite"
+            info.versionName?.trim().orEmpty()
         } catch (_: Exception) {
-            "2.0-lite"
+            ""
         }
     }
 
@@ -117,12 +118,14 @@ object UpdateChecker {
     }
 
     /**
-     * Compares semantic versions like "v2.1.0" vs "2.0-lite" (extracting numeric parts).
+     * Compares semantic versions like "v2.1.0-lite" vs "2.1-lite".
+     * Only parses the leading numeric dotted prefix so suffix digits (e.g. "-rc2")
+     * never cause false-positive update alerts.
      */
     fun isNewerVersion(remoteTag: String, localVersion: String): Boolean {
         val remoteParts = extractVersionNumbers(remoteTag)
         val localParts = extractVersionNumbers(localVersion)
-        if (remoteParts.isEmpty()) return false
+        if (remoteParts.isEmpty() || localParts.isEmpty()) return false
         val maxLen = maxOf(remoteParts.size, localParts.size)
         for (i in 0 until maxLen) {
             val r = remoteParts.getOrElse(i) { 0 }
@@ -134,6 +137,7 @@ object UpdateChecker {
     }
 
     private fun extractVersionNumbers(ver: String): List<Int> {
-        return Regex("\\d+").findAll(ver).mapNotNull { it.value.toIntOrNull() }.toList()
+        val core = Regex("""^[vV]*(\d+(?:\.\d+)*)""").find(ver.trim())?.groupValues?.get(1) ?: return emptyList()
+        return core.split(".").mapNotNull { it.toIntOrNull() }
     }
 }
