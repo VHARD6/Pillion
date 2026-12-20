@@ -87,6 +87,8 @@ object OfflineNavEngine {
     @Volatile
     private var usingLiveTraffic = false
     private var lastTrafficRefreshAtMs = 0L
+    @Volatile
+    private var lastSentLocation: Location? = null
     private val mainHandler by lazy { android.os.Handler(Looper.getMainLooper()) }
 
     private fun notifyUi() {
@@ -420,10 +422,42 @@ object OfflineNavEngine {
         notifyUi()
     }
 
+    fun onScooterReconnected() {
+        val loc = lastSentLocation
+        val shouldResync = synchronized(stateLock) {
+            if (!isNavigating || steps.isEmpty()) {
+                false
+            } else {
+                lastSentTbtKey = ""
+                lastSentAt = 0L
+                lastBannerOverride = null
+                isNavBannerOverrideActive = false
+                true
+            }
+        }
+        if (!shouldResync) return
+        val svc = AtherBleService.instance ?: return
+        if (!AtherBleService.isScooterConnected) return
+        AtherBleService.log("Nav: re-syncing active route to scooter after reconnect...")
+        val initData = org.json.JSONObject().apply {
+            put("i", 0)
+            put("state", 1)
+        }
+        svc.enqueue(6, initData)
+        if (loc != null) {
+            mainHandler.postDelayed({
+                if (isNavigating && AtherBleService.isScooterConnected) {
+                    updateProgress(loc)
+                }
+            }, 250)
+        }
+    }
+
     @Volatile
     private var lastGpsFixAtMs = 0L
 
     private fun updateProgress(loc: Location) {
+        lastSentLocation = loc
         val now = System.currentTimeMillis()
         if (loc.provider == LocationManager.GPS_PROVIDER) {
             lastGpsFixAtMs = now
@@ -1032,6 +1066,22 @@ object OfflineNavEngine {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
 
+        val ttKey = AtherBleService.instance
+            ?.getSharedPreferences("ather_companion", Context.MODE_PRIVATE)
+            ?.getString("tomtom_api_key", "")
+            ?.trim()
+            .orEmpty()
+        if (ttKey.isNotEmpty()) {
+            val ttHits = queryTomTomSearch(q, biasLat, biasLon, limit, ttKey)
+            if (ttHits.isNotEmpty()) {
+                return if (biasLat != null && biasLon != null) {
+                    rankAndFormat(ttHits, biasLat, biasLon, limit)
+                } else {
+                    ttHits.take(limit)
+                }
+            }
+        }
+
         val gmapHits = queryGoogleMapsTbm(q, biasLat, biasLon, limit)
         if (gmapHits.isNotEmpty()) {
             return if (biasLat != null && biasLon != null) {
@@ -1276,6 +1326,51 @@ object OfflineNavEngine {
                 }
             }
         } catch (_: Exception) {
+        }
+        return results
+    }
+
+    private fun queryTomTomSearch(
+        q: String,
+        biasLat: Double?,
+        biasLon: Double?,
+        limit: Int,
+        apiKey: String
+    ): List<PlaceCandidate> {
+        val results = mutableListOf<PlaceCandidate>()
+        var conn: HttpURLConnection? = null
+        try {
+            val encoded = URLEncoder.encode(q, "UTF-8")
+            val encodedKey = URLEncoder.encode(apiKey, "UTF-8")
+            val bias = if (biasLat != null && biasLon != null) "&lat=$biasLat&lon=$biasLon" else ""
+            val url = "https://api.tomtom.com/search/2/search/$encoded.json?key=$encodedKey&countrySet=IN$bias&limit=$limit&typeahead=true"
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                setRequestProperty("User-Agent", "Pillion-Android/2.0")
+                connectTimeout = 4500
+                readTimeout = 4500
+            }
+            if (conn.responseCode != 200) return emptyList()
+            val body = conn.inputStream.bufferedReader().readText()
+            val arr = JSONObject(body).optJSONArray("results") ?: return emptyList()
+            for (i in 0 until arr.length()) {
+                val r = arr.optJSONObject(i) ?: continue
+                val pos = r.optJSONObject("position") ?: continue
+                val lat = pos.optDouble("lat", Double.NaN)
+                val lon = pos.optDouble("lon", Double.NaN)
+                if (!lat.isFinite() || !lon.isFinite()) continue
+                if (lat !in MapTileMath.INDIA_MIN_LAT..MapTileMath.INDIA_MAX_LAT ||
+                    lon !in MapTileMath.INDIA_MIN_LON..MapTileMath.INDIA_MAX_LON
+                ) continue
+                val poiName = r.optJSONObject("poi")?.optString("name", "")?.trim().orEmpty()
+                val freeform = r.optJSONObject("address")?.optString("freeformAddress", "")?.trim().orEmpty()
+                val label = poiName.ifEmpty { freeform.substringBefore(",") }.ifEmpty { "Pinned Place" }.take(34)
+                val detail = freeform.ifEmpty { label }
+                val dup = results.any { kotlin.math.abs(it.lat - lat) < 0.0003 && kotlin.math.abs(it.lon - lon) < 0.0003 }
+                if (!dup) results += PlaceCandidate(label, detail, lat, lon)
+            }
+        } catch (_: Exception) {
+        } finally {
+            conn?.disconnect()
         }
         return results
     }

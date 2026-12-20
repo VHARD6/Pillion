@@ -65,8 +65,10 @@ class MapPickerActivity : Activity() {
         val dp = resources.displayMetrics.density
         val root = FrameLayout(this)
 
+        val tomTomKey = getSharedPreferences("ather_companion", MODE_PRIVATE)
+            .getString("tomtom_api_key", "")?.trim().orEmpty()
         val (startLat, startLon, startZoom) = resolveInitialCenter()
-        mapView = SlippyMapView(this, startLat, startLon, startZoom) { lat, lon ->
+        mapView = SlippyMapView(this, startLat, startLon, startZoom, tomTomKey) { lat, lon ->
             tvCoords.text = if (selectedLabel.isNotEmpty()) {
                 "$selectedLabel  (${String.format(Locale.US, "%.5f, %.5f", lat, lon)})"
             } else {
@@ -423,6 +425,7 @@ class MapPickerActivity : Activity() {
         initLat: Double,
         initLon: Double,
         initZoom: Int,
+        private val tomTomKey: String,
         private val onCenterChanged: (Double, Double) -> Unit
     ) : View(context) {
 
@@ -603,7 +606,7 @@ class MapPickerActivity : Activity() {
                 executor.execute {
                     var conn: HttpURLConnection? = null
                     try {
-                        val url = MapTileMath.tileUrl(z, x, y)
+                        val url = MapTileMath.tileUrl(z, x, y, tomTomKey)
                         conn = (URL(url).openConnection() as HttpURLConnection).apply {
                             setRequestProperty("User-Agent", "Pillion-Android/2.0")
                             connectTimeout = 3500

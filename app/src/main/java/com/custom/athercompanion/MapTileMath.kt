@@ -56,10 +56,15 @@ object MapTileMath {
         return ((tx % count) + count) % count
     }
 
-    fun tileUrl(zoom: Int, tx: Int, ty: Int): String {
+    fun tileUrl(zoom: Int, tx: Int, ty: Int, tomTomKey: String = ""): String {
         val count = 1 shl zoom
         val wx = wrapTileX(tx, zoom)
         val cy = ty.coerceIn(0, count - 1)
-        return "https://tile.openstreetmap.org/$zoom/$wx/$cy.png"
+        val key = tomTomKey.trim()
+        return if (key.isNotEmpty()) {
+            "https://api.tomtom.com/map/1/tile/basic/main/$zoom/$wx/$cy.png?key=$key&tileSize=256"
+        } else {
+            "https://tile.openstreetmap.org/$zoom/$wx/$cy.png"
+        }
     }
 }

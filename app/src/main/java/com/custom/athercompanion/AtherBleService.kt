@@ -368,7 +368,12 @@ class AtherBleService : Service() {
                     .apply()
                 log("Handshake ACK! Connected to $connectedDeviceName (MTU=$negotiatedMtu)")
                 updateNotification("Connected to $connectedDeviceName")
-                AtherNotificationListener.syncCurrentMedia()
+                mainHandler.postDelayed({
+                    if (isScooterConnected) {
+                        AtherNotificationListener.syncCurrentMedia()
+                        OfflineNavEngine.onScooterReconnected()
+                    }
+                }, 250)
                 Handler(Looper.getMainLooper()).post { onStateChanged?.invoke() }
             } else if (status != BluetoothGatt.GATT_SUCCESS) {
                 log("Notification send status=$status")
@@ -453,8 +458,14 @@ class AtherBleService : Service() {
                 return START_NOT_STICKY
             }
             else -> {
-                pairingKey = intent?.getStringExtra(EXTRA_KEY)?.takeIf { it.isNotBlank() } ?: ""
-                isPairingMode = intent?.getBooleanExtra(EXTRA_PAIRING_MODE, true) ?: true
+                val prefs = getSharedPreferences("ather_companion", MODE_PRIVATE)
+                pairingKey = intent?.getStringExtra(EXTRA_KEY)?.takeIf { it.isNotBlank() }
+                    ?: prefs.getString("key", "")?.trim().orEmpty()
+                isPairingMode = if (intent?.hasExtra(EXTRA_PAIRING_MODE) == true) {
+                    intent.getBooleanExtra(EXTRA_PAIRING_MODE, false)
+                } else {
+                    prefs.getBoolean("pairing_mode", false)
+                }
                 autoFallback = intent?.getBooleanExtra(EXTRA_AUTO_FALLBACK, true) ?: true
                 startForeground(NOTIF_ID, buildNotification("Starting BLE bridge..."))
                 startBle()
@@ -804,10 +815,11 @@ class AtherBleService : Service() {
                 txQueue.clear()
             }
             17 -> {
-                log("Scooter active/resumed (17) — syncing Spotify")
+                log("Scooter active/resumed (17) — syncing music & nav")
                 scooterAsleep = false
                 isScooterConnected = true
                 AtherNotificationListener.syncCurrentMedia()
+                OfflineNavEngine.onScooterReconnected()
                 Handler(Looper.getMainLooper()).post { onStateChanged?.invoke() }
             }
             18 -> {
