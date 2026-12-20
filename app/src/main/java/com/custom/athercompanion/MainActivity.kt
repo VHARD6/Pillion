@@ -299,14 +299,12 @@ class MainActivity : Activity() {
 
         btnSavePlace.setOnClickListener {
             val q = etDestination.text.toString().trim()
-            if (q.isNotEmpty()) {
-                val label = q.substringBefore(",").take(16).trim().ifEmpty { "Place" }
-                val id = "p_${System.currentTimeMillis()}"
-                val updated = SavedPlacesCodec.addOrUpdate(SavedPlacesStore.loadPlaces(this), SavedPlace(id, label, q))
-                SavedPlacesStore.savePlaces(this, updated)
-                renderSavedPlaces()
-                AtherBleService.log("Saved place: $label")
+            if (q.isEmpty()) {
+                android.widget.Toast.makeText(this, "Enter or pick a location first", android.widget.Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
             }
+            val suggested = q.substringBefore(",").take(18).trim().ifEmpty { "Place" }
+            showSavePlaceDialog(existingId = null, query = q, initialLabel = suggested)
         }
 
         btnSaveSms.setOnClickListener {
@@ -666,9 +664,65 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun showSavePlaceDialog(existingId: String?, query: String, initialLabel: String) {
+        val dp = resources.displayMetrics.density
+        val container = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding((20 * dp).toInt(), (12 * dp).toInt(), (20 * dp).toInt(), (4 * dp).toInt())
+        }
+        val etName = EditText(this).apply {
+            hint = "Name (e.g. Home, Office, Gate 2)"
+            setSingleLine(true)
+            filters = arrayOf(android.text.InputFilter.LengthFilter(20))
+            setText(initialLabel)
+            setSelection(text.length)
+        }
+        container.addView(etName)
+
+        val presetsRow = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            setPadding(0, (10 * dp).toInt(), 0, 0)
+        }
+        for (preset in listOf("Home", "Work", "College", "Gym")) {
+            val pill = TextView(this).apply {
+                text = preset
+                textSize = 12f
+                setTextColor(Color.parseColor("#111418"))
+                setBackgroundResource(R.drawable.bg_pill_chip)
+                setPadding((12 * dp).toInt(), (6 * dp).toInt(), (12 * dp).toInt(), (6 * dp).toInt())
+                setOnClickListener {
+                    etName.setText(preset)
+                    etName.setSelection(preset.length)
+                }
+            }
+            val lp = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = (8 * dp).toInt() }
+            presetsRow.addView(pill, lp)
+        }
+        container.addView(presetsRow)
+
+        val title = if (existingId == null) "Save Location" else "Rename Location"
+        android.app.AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(container)
+            .setPositiveButton("Save") { _, _ ->
+                val label = etName.text.toString().trim().ifEmpty { "Place" }
+                val id = existingId ?: "p_${System.currentTimeMillis()}"
+                val updated = SavedPlacesCodec.addOrUpdate(SavedPlacesStore.loadPlaces(this), SavedPlace(id, label, query))
+                SavedPlacesStore.savePlaces(this, updated)
+                renderSavedPlaces()
+                AtherBleService.log("Saved place: $label")
+                android.widget.Toast.makeText(this, "Saved '$label'", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun renderSavedPlaces() {
         savedPlacesContainer.removeAllViews()
-        val places = SavedPlacesStore.loadPlaces(this)
+        val places = SavedPlacesStore.loadPlaces(this).sortedBy { it.label.lowercase(java.util.Locale.US) }
         if (places.isEmpty()) {
             val empty = TextView(this).apply {
                 text = "No saved places yet"
@@ -690,9 +744,24 @@ class MainActivity : Activity() {
                     OfflineNavEngine.startNavigation(this@MainActivity, p.query)
                 }
                 setOnLongClickListener {
-                    val updated = SavedPlacesCodec.removeById(SavedPlacesStore.loadPlaces(this@MainActivity), p.id)
-                    SavedPlacesStore.savePlaces(this@MainActivity, updated)
-                    renderSavedPlaces()
+                    android.app.AlertDialog.Builder(this@MainActivity)
+                        .setTitle(p.label)
+                        .setItems(arrayOf("Navigate", "Rename", "Delete")) { _, which ->
+                            when (which) {
+                                0 -> {
+                                    etDestination.setText(p.query)
+                                    OfflineNavEngine.startNavigation(this@MainActivity, p.query)
+                                }
+                                1 -> showSavePlaceDialog(existingId = p.id, query = p.query, initialLabel = p.label)
+                                2 -> {
+                                    val updated = SavedPlacesCodec.removeById(SavedPlacesStore.loadPlaces(this@MainActivity), p.id)
+                                    SavedPlacesStore.savePlaces(this@MainActivity, updated)
+                                    renderSavedPlaces()
+                                }
+                            }
+                        }
+                        .setNegativeButton("Close", null)
+                        .show()
                     true
                 }
             }
