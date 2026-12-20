@@ -37,6 +37,11 @@ class MainActivity : Activity() {
     private lateinit var btnSaveSms: TextView
     private lateinit var etTomTomKey: EditText
     private lateinit var btnSaveTomTomKey: TextView
+    private lateinit var btnNearestCharger: TextView
+    private lateinit var etDashNote: EditText
+    private lateinit var btnSendDashNote: TextView
+    private lateinit var btnButtonMap: TextView
+    private lateinit var btnCheckUpdates: TextView
     private lateinit var tvTrackTitle: TextView
     private lateinit var tvTrackArtist: TextView
     private lateinit var btnPrev: TextView
@@ -85,6 +90,11 @@ class MainActivity : Activity() {
         btnSaveSms = findViewById(R.id.btnSaveSms)
         etTomTomKey = findViewById(R.id.etTomTomKey)
         btnSaveTomTomKey = findViewById(R.id.btnSaveTomTomKey)
+        btnNearestCharger = findViewById(R.id.btnNearestCharger)
+        etDashNote = findViewById(R.id.etDashNote)
+        btnSendDashNote = findViewById(R.id.btnSendDashNote)
+        btnButtonMap = findViewById(R.id.btnButtonMap)
+        btnCheckUpdates = findViewById(R.id.btnCheckUpdates)
         tvTrackTitle = findViewById(R.id.tvTrackTitle)
         tvTrackArtist = findViewById(R.id.tvTrackArtist)
         btnPrev = findViewById(R.id.btnPrev)
@@ -113,8 +123,9 @@ class MainActivity : Activity() {
         renderSavedPlaces()
         UpdateChecker.checkForUpdates(this)
         attachPressScale(
-            btnStartStop, btnNavGo, btnSavePlace, btnPickOnMap,
+            btnStartStop, btnNavGo, btnSavePlace, btnPickOnMap, btnNearestCharger,
             btnPrev, btnPlayPause, btnNext, btnSaveSms, btnSaveTomTomKey,
+            btnSendDashNote, btnButtonMap, btnCheckUpdates,
             btnTokenHelper, btnForceRepair, btnNightMode, btnWaFallback,
             btnRideHistory, btnPermissions, btnNotifAccess, btnTestNav,
             btnTestCall, btnToggleLogs
@@ -166,6 +177,124 @@ class MainActivity : Activity() {
                     btnSaveTomTomKey.postDelayed({ btnSaveTomTomKey.text = "Save" }, 2500L)
                 }
             }
+        }
+
+        btnCheckUpdates.setOnClickListener {
+            UpdateChecker.checkForUpdates(this, manualCheck = true)
+        }
+
+        btnSendDashNote.setOnClickListener {
+            val text = etDashNote.text.toString().trim()
+            if (text.isEmpty()) {
+                android.widget.Toast.makeText(this, "Enter a short note first", android.widget.Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val svc = AtherBleService.instance
+            if (svc == null || !AtherBleService.isScooterConnected) {
+                android.widget.Toast.makeText(this, "Connect to scooter first", android.widget.Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val line1 = text.take(11)
+            val line2 = if (text.length > 11) text.substring(11).take(11) else ""
+            svc.enqueue(4, AtherBleProtocol.buildWhatsappAlertData(line1, line2, "pillion.note"))
+            android.widget.Toast.makeText(this, "Note sent to dash!", android.widget.Toast.LENGTH_SHORT).show()
+        }
+
+        btnNearestCharger.setOnClickListener {
+            val ttKey = prefs.getString("tomtom_api_key", "")?.trim().orEmpty()
+            if (ttKey.isEmpty()) {
+                android.widget.Toast.makeText(this, "Add a TomTom API key first", android.widget.Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            val lm = getSystemService(LOCATION_SERVICE) as? LocationManager
+            val loc = try {
+                lm?.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                    ?: lm?.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+            } catch (_: SecurityException) {
+                null
+            }
+            if (loc == null) {
+                android.widget.Toast.makeText(this, "Waiting for GPS fix — enable Location", android.widget.Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            btnNearestCharger.text = "Finding Ather Chargers..."
+            kotlin.concurrent.thread(name = "ather-chargers", isDaemon = true) {
+                val stations = AtherChargerFinder.findNearestAtherChargers(loc.latitude, loc.longitude, ttKey, limit = 5)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    btnNearestCharger.text = "Nearest Ather Charger"
+                    if (stations.isEmpty()) {
+                        android.widget.Toast.makeText(this, "No Ather chargers found nearby", android.widget.Toast.LENGTH_SHORT).show()
+                        return@runOnUiThread
+                    }
+                    val items = stations.map { c ->
+                        val km = if (c.distanceMeters < 1000f) "${c.distanceMeters.toInt()} m" else String.format(java.util.Locale.US, "%.1f km", c.distanceMeters / 1000f)
+                        "${c.name} ($km)\n${c.chargerType} • ${c.availability}\n${c.address}"
+                    }.toTypedArray()
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Nearest Ather Chargers")
+                        .setItems(items) { _, which ->
+                            val picked = stations[which]
+                            etDestination.setText(String.format(java.util.Locale.US, "%.5f,%.5f", picked.lat, picked.lon))
+                            OfflineNavEngine.startNavigation(this, picked.name, picked.lat, picked.lon)
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                }
+            }
+        }
+
+        btnButtonMap.setOnClickListener {
+            var activeCmd = AtherBleService.lastRxCmd
+            val tvLive = android.widget.TextView(this).apply {
+                textSize = 14f
+                setPadding(48, 28, 48, 12)
+                text = if (activeCmd >= 0) {
+                    val existing = ButtonMapper.getAction(this@MainActivity, activeCmd)
+                    val mapLabel = if (existing != null) ButtonMapper.labelFor(existing) else "Default"
+                    "Last handlebar button: cmd=$activeCmd ($mapLabel)\nPress any scooter button to capture its code."
+                } else {
+                    "Press any button on your scooter handlebar to see its RX code here."
+                }
+            }
+            val dialog = android.app.AlertDialog.Builder(this)
+                .setTitle("Handlebar Button Mapper")
+                .setView(tvLive)
+                .setPositiveButton("Map Last Button") { _, _ ->
+                    if (activeCmd < 0) {
+                        android.widget.Toast.makeText(this, "No button code captured yet", android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        val labels = ButtonMapper.ACTIONS.map { it.second }.toTypedArray()
+                        android.app.AlertDialog.Builder(this)
+                            .setTitle("Map cmd=$activeCmd to...")
+                            .setItems(labels) { _, which ->
+                                val (key, label) = ButtonMapper.ACTIONS[which]
+                                ButtonMapper.setAction(this, activeCmd, key)
+                                android.widget.Toast.makeText(this, "Mapped cmd=$activeCmd → $label", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    }
+                }
+                .setNeutralButton("Reset All") { _, _ ->
+                    ButtonMapper.clearAll(this)
+                    android.widget.Toast.makeText(this, "Cleared custom button mappings", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Close", null)
+                .create()
+            val listener: (Int) -> Unit = { cmd ->
+                activeCmd = cmd
+                val existing = ButtonMapper.getAction(this@MainActivity, cmd)
+                val mapLabel = if (existing != null) ButtonMapper.labelFor(existing) else "Default"
+                tvLive.text = "Captured button: cmd=$cmd ($mapLabel)\nTap 'Map Last Button' to assign an action."
+            }
+            AtherBleService.onRxCommand = listener
+            dialog.setOnDismissListener {
+                if (AtherBleService.onRxCommand == listener) {
+                    AtherBleService.onRxCommand = null
+                }
+            }
+            dialog.show()
         }
 
         btnSavePlace.setOnClickListener {

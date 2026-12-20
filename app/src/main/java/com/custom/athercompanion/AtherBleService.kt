@@ -64,6 +64,10 @@ class AtherBleService : Service() {
 
         val logs = CopyOnWriteArrayList<String>()
         var onStateChanged: (() -> Unit)? = null
+        @Volatile
+        var lastRxCmd: Int = -1
+        @Volatile
+        var onRxCommand: ((Int) -> Unit)? = null
 
         var isRunning = false
             private set
@@ -721,9 +725,46 @@ class AtherBleService : Service() {
     }
 
     private fun handleScooterCommand(cmd: Int) {
+        lastRxCmd = cmd
+        Handler(Looper.getMainLooper()).post { onRxCommand?.invoke(cmd) }
         log("RX Joystick/Scooter cmd=$cmd")
         val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val telecom = getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+        val customAction = ButtonMapper.getAction(this, cmd)
+        if (customAction != null) {
+            log("Custom RX mapping: cmd=$cmd -> $customAction")
+            when (customAction) {
+                "mute_toggle" -> audio.isMicrophoneMute = !audio.isMicrophoneMute
+                "mute" -> audio.isMicrophoneMute = true
+                "unmute" -> audio.isMicrophoneMute = false
+                "vol_up" -> {
+                    val s = if (audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
+                    audio.adjustStreamVolume(s, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+                }
+                "vol_down" -> {
+                    val s = if (audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
+                    audio.adjustStreamVolume(s, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+                }
+                "cancel_nav" -> OfflineNavEngine.stopNavigation()
+                "media_toggle" -> if (!AtherNotificationListener.controlMedia("toggle")) dispatchMediaKey(audio, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+                "media_next" -> if (!AtherNotificationListener.controlMedia("next")) dispatchMediaKey(audio, KeyEvent.KEYCODE_MEDIA_NEXT)
+                "media_prev" -> if (!AtherNotificationListener.controlMedia("prev")) dispatchMediaKey(audio, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                "call_answer" -> try { telecom?.acceptRingingCall() } catch (e: Exception) { log("Answer call error: ${e.message}") }
+                "call_decline" -> {
+                    endIncomingCall(telecom)
+                    callDeclineManager.onCallDeclinedWithoutSms()
+                }
+                "call_decline_sms" -> {
+                    endIncomingCall(telecom)
+                    val quickReply = getSharedPreferences(CallDeclineManager.PREF_NAME, MODE_PRIVATE)
+                        .getString(CallDeclineManager.PREF_KEY_QUICK_REPLY_SMS, CallDeclineManager.DEFAULT_QUICK_REPLY_SMS)
+                    callDeclineManager.handleDeclineWithSms(hasSmsPermission(), quickReply) { target, msg ->
+                        sendQuickReplySms(target, msg)
+                    }
+                }
+            }
+            return
+        }
         when (cmd) {
             AtherBleProtocol.RX_READY -> log("Scooter ready ack (0)")
             AtherBleProtocol.RX_MEDIA_PREV -> {

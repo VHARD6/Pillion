@@ -36,10 +36,28 @@ object UpdateChecker {
                     setRequestProperty("User-Agent", "Pillion-Android")
                 }
 
-                if (conn.responseCode != 200) return@thread
+                if (conn.responseCode != 200) {
+                    if (manualCheck) {
+                        activity.runOnUiThread {
+                            if (!activity.isFinishing && !activity.isDestroyed) {
+                                android.widget.Toast.makeText(activity, "Could not check updates right now", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    return@thread
+                }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
                 val json = JSONObject(body)
-                if (json.optBoolean("draft", false) || json.optBoolean("prerelease", false)) return@thread
+                if (json.optBoolean("draft", false) || json.optBoolean("prerelease", false)) {
+                    if (manualCheck) {
+                        activity.runOnUiThread {
+                            if (!activity.isFinishing && !activity.isDestroyed) {
+                                android.widget.Toast.makeText(activity, "You're on the latest version", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    return@thread
+                }
                 val latestTag = json.optString("tag_name", "").trim()
                 if (latestTag.isEmpty()) return@thread
 
@@ -59,7 +77,16 @@ object UpdateChecker {
                 }
 
                 val currentVer = getInstalledVersionName(activity)
-                if (currentVer.isEmpty() || !isNewerVersion(latestTag, currentVer)) return@thread
+                if (currentVer.isEmpty() || !isNewerVersion(latestTag, currentVer)) {
+                    if (manualCheck) {
+                        activity.runOnUiThread {
+                            if (!activity.isFinishing && !activity.isDestroyed) {
+                                android.widget.Toast.makeText(activity, "You're up to date (v$currentVer)", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    return@thread
+                }
 
                 val prefs = activity.getSharedPreferences(PREFS_NAME, Activity.MODE_PRIVATE)
                 val skippedTag = prefs.getString(PREF_SKIPPED_TAG, "")
@@ -70,7 +97,13 @@ object UpdateChecker {
                     showUpdateDialog(activity, latestTag, currentVer, releaseNotes, apkDownloadUrl)
                 }
             } catch (_: Exception) {
-                // Silent fail on offline/potato-phone startup
+                if (manualCheck) {
+                    activity.runOnUiThread {
+                        if (!activity.isFinishing && !activity.isDestroyed) {
+                            android.widget.Toast.makeText(activity, "Could not check updates (check internet)", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
             } finally {
                 conn?.disconnect()
             }
