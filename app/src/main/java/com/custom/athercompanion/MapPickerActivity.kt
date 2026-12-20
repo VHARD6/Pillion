@@ -381,7 +381,7 @@ class MapPickerActivity : Activity() {
         val (biasLat, biasLon) = mapView.getCenterLatLon()
         tvCoords.text = "Searching '$query'..."
         thread(name = "pillion-map-search", isDaemon = true) {
-            val candidates = OfflineNavEngine.searchCandidates(query, biasLat, biasLon, limit = 5)
+            val candidates = OfflineNavEngine.searchCandidates(query, biasLat, biasLon, limit = 5, allowTomTom = true)
             runOnUiThread {
                 if (isFinishing || isDestroyed || seq != searchSeq.get()) return@runOnUiThread
                 if (candidates.isEmpty()) {

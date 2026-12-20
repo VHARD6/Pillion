@@ -1061,23 +1061,26 @@ object OfflineNavEngine {
         query: String,
         biasLat: Double? = null,
         biasLon: Double? = null,
-        limit: Int = 5
+        limit: Int = 5,
+        allowTomTom: Boolean = false
     ): List<PlaceCandidate> {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
 
-        val ttKey = AtherBleService.instance
-            ?.getSharedPreferences("ather_companion", Context.MODE_PRIVATE)
-            ?.getString("tomtom_api_key", "")
-            ?.trim()
-            .orEmpty()
-        if (ttKey.isNotEmpty()) {
-            val ttHits = queryTomTomSearch(q, biasLat, biasLon, limit, ttKey)
-            if (ttHits.isNotEmpty()) {
-                return if (biasLat != null && biasLon != null) {
-                    rankAndFormat(ttHits, biasLat, biasLon, limit)
-                } else {
-                    ttHits.take(limit)
+        if (allowTomTom) {
+            val ttKey = AtherBleService.instance
+                ?.getSharedPreferences("ather_companion", Context.MODE_PRIVATE)
+                ?.getString("tomtom_api_key", "")
+                ?.trim()
+                .orEmpty()
+            if (ttKey.isNotEmpty()) {
+                val ttHits = queryTomTomSearch(q, biasLat, biasLon, limit, ttKey)
+                if (ttHits.isNotEmpty()) {
+                    return if (biasLat != null && biasLon != null) {
+                        rankAndFormat(ttHits, biasLat, biasLon, limit)
+                    } else {
+                        ttHits.take(limit)
+                    }
                 }
             }
         }
