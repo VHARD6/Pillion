@@ -36,18 +36,22 @@ class AtherNotificationListener : NotificationListenerService() {
             private set
 
         fun controlMedia(action: String): Boolean {
-            val ctrl = activeController ?: return false
-            val tc = ctrl.transportControls
-            when (action) {
-                "next" -> tc.skipToNext()
-                "prev" -> tc.skipToPrevious()
-                "toggle" -> {
-                    val playing = ctrl.playbackState?.state == PlaybackState.STATE_PLAYING
-                    if (playing) tc.pause() else tc.play()
+            return try {
+                val ctrl = activeController ?: return false
+                val tc = ctrl.transportControls
+                when (action) {
+                    "next" -> tc.skipToNext()
+                    "prev" -> tc.skipToPrevious()
+                    "toggle" -> {
+                        val playing = ctrl.playbackState?.state == PlaybackState.STATE_PLAYING
+                        if (playing) tc.pause() else tc.play()
+                    }
+                    else -> return false
                 }
-                else -> return false
+                true
+            } catch (_: Exception) {
+                false
             }
-            return true
         }
 
         fun syncCurrentMedia() {
@@ -55,32 +59,36 @@ class AtherNotificationListener : NotificationListenerService() {
         }
 
         private fun updateCurrentMedia(notifyUi: Boolean) {
-            val ctrl = activeController ?: return
-            val meta = ctrl.metadata ?: return
-            val rawTitle = meta.getString(MediaMetadata.METADATA_KEY_TITLE) ?: return
-            val title = DashFormatter.formatMediaTitle(rawTitle)
-            if (title.isBlank()) return
-            val rawArtist = meta.getString(MediaMetadata.METADATA_KEY_ARTIST)
-                ?: meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
-                ?: ""
-            val artist = DashFormatter.formatMediaArtist(rawArtist)
-            val state = ctrl.playbackState
-            val isPlaying = state?.state == PlaybackState.STATE_PLAYING
+            try {
+                val ctrl = activeController ?: return
+                val meta = ctrl.metadata ?: return
+                val rawTitle = meta.getString(MediaMetadata.METADATA_KEY_TITLE) ?: return
+                val title = DashFormatter.formatMediaTitle(rawTitle)
+                if (title.isBlank()) return
+                val rawArtist = meta.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                    ?: meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+                    ?: ""
+                val artist = DashFormatter.formatMediaArtist(rawArtist)
+                val state = ctrl.playbackState
+                val isPlaying = state?.state == PlaybackState.STATE_PLAYING
 
-            currentTrackTitle = title
-            currentTrackArtist = artist
-            isMediaPlaying = isPlaying
-            if (notifyUi) {
-                Handler(Looper.getMainLooper()).post {
-                    AtherBleService.onStateChanged?.invoke()
+                currentTrackTitle = title
+                currentTrackArtist = artist
+                isMediaPlaying = isPlaying
+                if (notifyUi) {
+                    Handler(Looper.getMainLooper()).post {
+                        AtherBleService.onStateChanged?.invoke()
+                    }
                 }
-            }
 
-            val svc = AtherBleService.instance ?: return
-            if (!AtherBleService.isScooterConnected || OfflineNavEngine.isNavBannerOverrideActive) return
-            val durationSec = (meta.getLong(MediaMetadata.METADATA_KEY_DURATION) / 1000f).coerceAtLeast(0f)
-            val posSec = ((state?.position ?: 0L) / 1000f).coerceAtLeast(0f)
-            svc.enqueue(2, AtherBleProtocol.buildMediaData(title, artist, isPlaying, durationSec, posSec))
+                val svc = AtherBleService.instance ?: return
+                if (!AtherBleService.isScooterConnected || OfflineNavEngine.isNavBannerOverrideActive) return
+                val durationSec = (meta.getLong(MediaMetadata.METADATA_KEY_DURATION) / 1000f).coerceAtLeast(0f)
+                val posSec = ((state?.position ?: 0L) / 1000f).coerceAtLeast(0f)
+                svc.enqueue(2, AtherBleProtocol.buildMediaData(title, artist, isPlaying, durationSec, posSec))
+            } catch (e: Exception) {
+                AtherBleService.log("Media update skipped: ${e.javaClass.simpleName}")
+            }
         }
     }
 
@@ -123,22 +131,44 @@ class AtherNotificationListener : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
-        activeController?.unregisterCallback(mediaCallback)
+        try {
+            activeController?.unregisterCallback(mediaCallback)
+        } catch (_: Exception) {
+        }
         activeController = null
-        mediaSessionManager?.removeOnActiveSessionsChangedListener(sessionsListener)
+        try {
+            mediaSessionManager?.removeOnActiveSessionsChangedListener(sessionsListener)
+        } catch (_: Exception) {
+        }
         whatsappParser.clearDedupCache()
         super.onListenerDisconnected()
     }
 
     private fun attachToController(controller: MediaController?) {
-        if (controller?.sessionToken == activeController?.sessionToken) return
-        activeController?.unregisterCallback(mediaCallback)
-        activeController = controller
-        activeController?.registerCallback(mediaCallback)
-        pushMediaUpdate()
+        try {
+            if (controller?.sessionToken == activeController?.sessionToken) return
+            try {
+                activeController?.unregisterCallback(mediaCallback)
+            } catch (_: Exception) {
+            }
+            activeController = controller
+            activeController?.registerCallback(mediaCallback)
+            pushMediaUpdate()
+        } catch (_: Exception) {
+        }
     }
 
     private fun pushMediaUpdate() {
+        try {
+            val prefs = getSharedPreferences("ather_companion", MODE_PRIVATE)
+            if (!AtherBleService.isRunning && prefs.getBoolean("service_active", false)) {
+                val restartIntent = android.content.Intent(this, AtherBleService::class.java).apply {
+                    action = AtherBleService.ACTION_START
+                }
+                startForegroundService(restartIntent)
+            }
+        } catch (_: Exception) {
+        }
         updateCurrentMedia(notifyUi = true)
     }
 

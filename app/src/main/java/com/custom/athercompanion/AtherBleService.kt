@@ -221,8 +221,10 @@ class AtherBleService : Service() {
                     addNextService()
                 } else {
                     log("All 5 GATT services ready.")
-                    startFallbackCycle()
-                    startPassiveScan()
+                    if (!adoptAlreadyConnectedScooter()) {
+                        startFallbackCycle()
+                        startPassiveScan()
+                    }
                 }
             }
         }
@@ -454,15 +456,16 @@ class AtherBleService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val prefs = getSharedPreferences("ather_companion", MODE_PRIVATE)
         when (intent?.action) {
             ACTION_STOP -> {
+                prefs.edit().putBoolean("service_active", false).apply()
                 stopBle()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
             }
             else -> {
-                val prefs = getSharedPreferences("ather_companion", MODE_PRIVATE)
                 pairingKey = intent?.getStringExtra(EXTRA_KEY)?.takeIf { it.isNotBlank() }
                     ?: prefs.getString("key", "")?.trim().orEmpty()
                 isPairingMode = if (intent?.hasExtra(EXTRA_PAIRING_MODE) == true) {
@@ -471,10 +474,44 @@ class AtherBleService : Service() {
                     prefs.getBoolean("pairing_mode", false)
                 }
                 autoFallback = intent?.getBooleanExtra(EXTRA_AUTO_FALLBACK, true) ?: true
+                prefs.edit().putBoolean("service_active", true).apply()
                 startForeground(NOTIF_ID, buildNotification("Starting BLE bridge..."))
                 startBle()
                 return START_STICKY
             }
+        }
+    }
+
+    private fun adoptAlreadyConnectedScooter(): Boolean {
+        return try {
+            val connected = bluetoothManager.getConnectedDevices(BluetoothProfile.GATT_SERVER)
+            val scooter = connected.firstOrNull { dev ->
+                val n = dev.name ?: ""
+                n.contains("Ather", true) || n.contains("Rizta", true) || n.contains("450", true)
+            } ?: connected.firstOrNull { it.bondState == BluetoothDevice.BOND_BONDED }
+                ?: return false
+
+            val name = scooter.name ?: scooter.address ?: "Ather Scooter"
+            log("Recovered already-connected scooter ($name) — poking link & syncing music/nav!")
+            connectedDevice = scooter
+            connectedDeviceName = name
+            scooterAsleep = false
+            handshakeRetries = 0
+            consecutiveTxFailures = 0
+            updateNotification("Re-syncing $name...")
+            mainHandler.removeCallbacks(handshakeRunnable)
+            mainHandler.postDelayed({
+                if (connectedDevice?.address == scooter.address) {
+                    enqueue(0, AtherBleProtocol.buildHandshakeData(name, hasSmsPermission()))
+                    enqueue(7, true)
+                    AtherNotificationListener.syncCurrentMedia()
+                    OfflineNavEngine.onScooterReconnected()
+                }
+            }, 350)
+            true
+        } catch (e: Exception) {
+            log("adoptAlreadyConnectedScooter err: ${e.message}")
+            false
         }
     }
 
@@ -698,6 +735,9 @@ class AtherBleService : Service() {
         drainQueue()
     }
 
+    @Volatile
+    private var consecutiveTxFailures = 0
+
     @Synchronized
     private fun drainQueue() {
         if (isSending) return
@@ -707,18 +747,39 @@ class AtherBleService : Service() {
         val ch = service.getCharacteristic(AtherBleProtocol.CHAR_TX) ?: return
 
         isSending = true
-        val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            gattServer?.notifyCharacteristicChanged(device, ch, false, item.payload) == BluetoothGatt.GATT_SUCCESS
-        } else {
-            @Suppress("DEPRECATION")
-            ch.value = item.payload
-            @Suppress("DEPRECATION")
-            gattServer?.notifyCharacteristicChanged(device, ch, false) == true
+        val ok = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                gattServer?.notifyCharacteristicChanged(device, ch, false, item.payload) == BluetoothGatt.GATT_SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                ch.value = item.payload
+                @Suppress("DEPRECATION")
+                gattServer?.notifyCharacteristicChanged(device, ch, false) == true
+            }
+        } catch (e: Exception) {
+            log("BLE notify error: ${e.javaClass.simpleName}: ${e.message}")
+            false
         }
         if (!ok) {
-            log("notifyCharacteristicChanged returned false for svc=${item.serviceUuid}")
+            consecutiveTxFailures++
+            log("notifyCharacteristicChanged failed ($consecutiveTxFailures/3) for svc=${item.serviceUuid.toString().take(8)}")
             isSending = false
+            if (consecutiveTxFailures >= 3) {
+                consecutiveTxFailures = 0
+                log("Stale GATT link detected — poking & resetting connection...")
+                try {
+                    gattServer?.cancelConnection(device)
+                } catch (_: Exception) {
+                }
+                connectedDevice = null
+                isScooterConnected = false
+                txQueue.clear()
+                if (isRunning && !isBonding) {
+                    mainHandler.postDelayed({ startFallbackCycle() }, 800)
+                }
+            }
         } else {
+            consecutiveTxFailures = 0
             mainHandler.removeCallbacks(txTimeoutRunnable)
             mainHandler.postDelayed(txTimeoutRunnable, 2500)
         }
