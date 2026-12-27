@@ -1,21 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rootScroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F4F5F7"
-    android:fillViewport="true">
+    android:background="#F2F4F8"
+    android:clipToPadding="false"
+    android:fillViewport="true"
+    android:overScrollMode="ifContentScrolls"
+    android:scrollbars="none">
 
     <LinearLayout
+        android:id="@+id/rootContent"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:animateLayoutChanges="true"
         android:orientation="vertical"
         android:paddingHorizontal="20dp"
         android:paddingTop="20dp"
-        android:paddingBottom="28dp">
+        android:paddingBottom="40dp">
 
         <!-- Header -->
         <LinearLayout
+            android:id="@+id/headerRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
@@ -23,40 +29,89 @@
             android:paddingBottom="18dp">
 
             <ImageView
+                android:id="@+id/imgLogo"
                 android:layout_width="34dp"
                 android:layout_height="34dp"
-                android:layout_marginEnd="10dp"
+                android:layout_marginEnd="11dp"
                 android:contentDescription="Pillion logo"
                 android:src="@drawable/ic_pillion_mark" />
 
-            <TextView
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:letterSpacing="-0.02"
-                android:text="Pillion"
-                android:textColor="#111418"
-                android:textSize="24sp"
-                android:textStyle="bold" />
+                android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/tvBadge"
+                <TextView
+                    android:id="@+id/tvBrand"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="-0.03"
+                    android:text="Pillion"
+                    android:textColor="#0E141B"
+                    android:textSize="23sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvBrandSub"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="0.14"
+                    android:text="RIZTA S · DEEPVIEW"
+                    android:textColor="#6B7788"
+                    android:textSize="9sp" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/btnThemeToggle"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="8dp"
+                android:clickable="true"
+                android:contentDescription="Toggle theme"
+                android:focusable="true"
+                android:padding="9dp"
+                android:src="@drawable/ic_moon" />
+
+            <LinearLayout
+                android:id="@+id/badgeContainer"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/bg_pill_chip"
-                android:paddingHorizontal="14dp"
-                android:paddingVertical="6dp"
-                android:text="Offline"
-                android:textColor="#5B6472"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+                android:layout_height="30dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="12dp">
+
+                <View
+                    android:id="@+id/dotStatus"
+                    android:layout_width="7dp"
+                    android:layout_height="7dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_dot_status" />
+
+                <TextView
+                    android:id="@+id/tvBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="0.08"
+                    android:text="OFFLINE"
+                    android:textColor="#5B6472"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
 
-        <!-- Midnight Hero Card -->
+        <!-- Focal Hero Surface -->
         <LinearLayout
+            android:id="@+id/cardHero"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_hero"
+            android:elevation="4dp"
             android:orientation="vertical"
             android:padding="22dp">
 
@@ -66,106 +121,238 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <TextView
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="14dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="monospace"
+                            android:letterSpacing="0.14"
+                            android:text="BLUETOOTH LINK"
+                            android:textColor="#7D8CA3"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+
+                        <View
+                            android:id="@+id/viewMintBar"
+                            android:layout_width="24dp"
+                            android:layout_height="3dp"
+                            android:layout_marginStart="8dp"
+                            android:alpha="0.3"
+                            android:background="@drawable/bg_mint_bar" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:letterSpacing="-0.02"
+                        android:text="Ready to ride"
+                        android:textColor="#FFFFFF"
+                        android:textSize="24sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvSubStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:lineSpacingMultiplier="1.2"
+                        android:text="Tap connect when near your scooter"
+                        android:textColor="#8E9DB5"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <com.custom.athercompanion.RadarStatusView
+                    android:id="@+id/radarView"
+                    android:layout_width="68dp"
+                    android:layout_height="68dp" />
+            </LinearLayout>
+
+            <!-- Inline Dash Readout (borderless hairline separator) -->
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="18dp"
+                android:layout_marginBottom="14dp"
+                android:background="#1EFFFFFF" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Rizta S"
-                    android:textColor="#9AA6BA"
-                    android:textSize="13sp" />
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:letterSpacing="0.14"
+                        android:text="DASH NAV"
+                        android:textColor="#5E6E85"
+                        android:textSize="9sp" />
+
+                    <TextView
+                        android:id="@+id/tvDashPreviewNav"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:ellipsize="end"
+                        android:fontFamily="monospace"
+                        android:maxLines="1"
+                        android:text="IDLE"
+                        android:textColor="#E2E8F0"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
 
                 <View
-                    android:id="@+id/viewMintBar"
-                    android:layout_width="42dp"
-                    android:layout_height="5dp"
-                    android:alpha="0.25"
-                    android:background="@drawable/bg_mint_bar" />
+                    android:layout_width="1dp"
+                    android:layout_height="26dp"
+                    android:layout_marginHorizontal="14dp"
+                    android:background="#1EFFFFFF" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:letterSpacing="0.14"
+                        android:text="DASH AUDIO"
+                        android:textColor="#5E6E85"
+                        android:textSize="9sp" />
+
+                    <TextView
+                        android:id="@+id/tvDashPreviewMedia"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:ellipsize="end"
+                        android:fontFamily="monospace"
+                        android:maxLines="1"
+                        android:text="NO AUDIO"
+                        android:textColor="#E2E8F0"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
             </LinearLayout>
-
-            <TextView
-                android:id="@+id/tvStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:letterSpacing="-0.01"
-                android:text="Ready to ride"
-                android:textColor="#FFFFFF"
-                android:textSize="22sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tvSubStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Start Bluetooth bridge when near scooter"
-                android:textColor="#9AA6BA"
-                android:textSize="13sp" />
 
             <TextView
                 android:id="@+id/btnStartStop"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginTop="18dp"
+                android:layout_height="50dp"
+                android:layout_marginTop="20dp"
                 android:background="@drawable/bg_pill_mint"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
+                android:letterSpacing="0.01"
                 android:text="Connect scooter"
-                android:textColor="#111418"
+                android:textColor="#091310"
                 android:textSize="15sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Turn-by-Turn Card -->
+        <!-- NAVIGATION -->
+        <TextView
+            android:id="@+id/secNavLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_marginTop="26dp"
+            android:layout_marginBottom="10dp"
+            android:fontFamily="monospace"
+            android:letterSpacing="0.14"
+            android:text="NAVIGATION"
+            android:textColor="#6B7788"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
         <LinearLayout
+            android:id="@+id/cardNav"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:background="@drawable/bg_surface_card"
             android:orientation="vertical"
-            android:padding="18dp">
+            android:paddingVertical="16dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:paddingHorizontal="18dp">
 
-                <TextView
+                <FrameLayout
+                    android:id="@+id/navBadgeBox"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="14dp">
+
+                    <com.custom.athercompanion.NavArrowView
+                        android:id="@+id/navArrowView"
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
+                        android:layout_gravity="center" />
+                </FrameLayout>
+
+                <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Turn-by-turn route"
-                    android:textColor="#111418"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tvNavInstruction"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="2"
+                        android:text="Where to?"
+                        android:textColor="#0E141B"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvNavSummary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Search, pick a gate on map, or share from Maps"
+                        android:textColor="#647082"
+                        android:textSize="12sp" />
+                </LinearLayout>
             </LinearLayout>
-
-            <TextView
-                android:id="@+id/tvNavInstruction"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Where to?"
-                android:textColor="#111418"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/tvNavSummary"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text="Pick on map, type a place, or share from Maps"
-                android:textColor="#636C7A"
-                android:textSize="12sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="16dp"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:paddingHorizontal="18dp">
 
                 <EditText
                     android:id="@+id/etDestination"
@@ -173,75 +360,103 @@
                     android:layout_height="44dp"
                     android:layout_marginEnd="8dp"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_well"
+                    android:background="@null"
                     android:hint="Place, city, or Maps link"
                     android:inputType="text"
-                    android:paddingHorizontal="14dp"
+                    android:paddingHorizontal="12dp"
                     android:singleLine="true"
-                    android:textColor="#111418"
+                    android:textColor="#0E141B"
                     android:textColorHint="#8A94A6"
                     android:textSize="14sp" />
 
                 <TextView
+                    android:id="@+id/btnSavePlace"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="6dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingHorizontal="10dp"
+                    android:text="Save"
+                    android:textColor="#647082"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
                     android:id="@+id/btnNavGo"
                     android:layout_width="72dp"
-                    android:layout_height="44dp"
-                    android:background="@drawable/bg_pill_dark"
+                    android:layout_height="40dp"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
                     android:text="Route"
                     android:textColor="#FFFFFF"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/btnSavePlace"
-                    android:layout_width="56dp"
-                    android:layout_height="44dp"
-                    android:layout_marginStart="6dp"
-                    android:background="@drawable/bg_well"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="Save"
-                    android:textColor="#111418"
                     android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/btnPickOnMap"
+            <View
+                android:id="@+id/divNav1"
                 android:layout_width="match_parent"
-                android:layout_height="38dp"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/bg_pill_navy_subtle"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:text="Pick exact gate / building on Map"
-                android:textColor="#0F172A"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:layout_height="1dp"
+                android:layout_marginTop="14dp"
+                android:background="#E8ECF2" />
 
-            <TextView
-                android:id="@+id/btnNearestCharger"
+            <!-- Open 2-column action row separated by single hairline -->
+            <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="38dp"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/bg_pill_mint"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:text="Nearest Ather Charger"
-                android:textColor="#111418"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:layout_height="46dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btnPickOnMap"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:clickable="true"
+                    android:drawablePadding="7dp"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="Pick on map"
+                    android:textColor="#0E141B"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <View
+                    android:id="@+id/divNavVert"
+                    android:layout_width="1dp"
+                    android:layout_height="22dp"
+                    android:background="#E8ECF2" />
+
+                <TextView
+                    android:id="@+id/btnNearestCharger"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:clickable="true"
+                    android:drawablePadding="5dp"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="EV charger"
+                    android:textColor="#059669"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <View
+                android:id="@+id/divNav2"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#E8ECF2" />
 
             <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="12dp"
+                android:clipToPadding="false"
+                android:paddingHorizontal="18dp"
                 android:scrollbars="none">
 
                 <LinearLayout
@@ -252,14 +467,28 @@
             </HorizontalScrollView>
         </LinearLayout>
 
-        <!-- Now Playing Card -->
+        <!-- AUDIO -->
+        <TextView
+            android:id="@+id/secAudioLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_marginTop="24dp"
+            android:layout_marginBottom="10dp"
+            android:fontFamily="monospace"
+            android:letterSpacing="0.14"
+            android:text="AUDIO · EARBUDS"
+            android:textColor="#6B7788"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
         <LinearLayout
+            android:id="@+id/cardMedia"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:background="@drawable/bg_surface_card"
             android:orientation="vertical"
-            android:padding="18dp">
+            android:paddingHorizontal="18dp"
+            android:paddingVertical="18dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -267,53 +496,65 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <TextView
+                <FrameLayout
+                    android:id="@+id/mediaBadgeBox"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="14dp">
+
+                    <ImageView
+                        android:id="@+id/imgMusicIcon"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_gravity="center"
+                        android:contentDescription="Audio"
+                        android:src="@drawable/ic_music_note" />
+                </FrameLayout>
+
+                <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_marginEnd="10dp"
                     android:layout_weight="1"
-                    android:text="Now playing"
-                    android:textColor="#111418"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                    android:orientation="vertical">
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Earbuds"
-                    android:textColor="#636C7A"
-                    android:textSize="12sp" />
+                    <TextView
+                        android:id="@+id/tvTrackTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:letterSpacing="-0.01"
+                        android:maxLines="1"
+                        android:text="No active music"
+                        android:textColor="#0E141B"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvTrackArtist"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="Play Spotify on earbuds, control from dash"
+                        android:textColor="#647082"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <com.custom.athercompanion.EqualizerView
+                    android:id="@+id/eqView"
+                    android:layout_width="22dp"
+                    android:layout_height="16dp" />
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/tvTrackTitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="No active music"
-                android:textColor="#111418"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tvTrackArtist"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="Play Spotify on earbuds, control from dash"
-                android:textColor="#636C7A"
-                android:textSize="13sp" />
-
             <LinearLayout
+                android:id="@+id/wellTransport"
                 android:layout_width="match_parent"
                 android:layout_height="44dp"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_well"
+                android:layout_marginTop="16dp"
                 android:orientation="horizontal"
-                android:padding="4dp">
+                android:padding="2dp">
 
                 <TextView
                     android:id="@+id/btnPrev"
@@ -321,10 +562,11 @@
                     android:layout_height="match_parent"
                     android:layout_weight="1"
                     android:clickable="true"
+                    android:drawablePadding="5dp"
                     android:focusable="true"
                     android:gravity="center"
                     android:text="Prev"
-                    android:textColor="#111418"
+                    android:textColor="#0E141B"
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
@@ -332,13 +574,13 @@
                     android:id="@+id/btnPlayPause"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_weight="1.3"
-                    android:background="@drawable/bg_pill_white"
+                    android:layout_weight="1.35"
                     android:clickable="true"
+                    android:drawablePadding="5dp"
                     android:focusable="true"
                     android:gravity="center"
-                    android:text="Play / Pause"
-                    android:textColor="#111418"
+                    android:text="Play"
+                    android:textColor="#0E141B"
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
@@ -348,52 +590,56 @@
                     android:layout_height="match_parent"
                     android:layout_weight="1"
                     android:clickable="true"
+                    android:drawablePadding="5dp"
                     android:focusable="true"
                     android:gravity="center"
                     android:text="Next"
-                    android:textColor="#111418"
+                    android:textColor="#0E141B"
                     android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Scooter Setup Card -->
+        <!-- CONNECTION -->
+        <TextView
+            android:id="@+id/secConnLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_marginTop="28dp"
+            android:layout_marginBottom="10dp"
+            android:fontFamily="monospace"
+            android:letterSpacing="0.14"
+            android:text="CONNECTION"
+            android:textColor="#6B7788"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
         <LinearLayout
+            android:id="@+id/cardConnection"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:background="@drawable/bg_surface_card"
             android:orientation="vertical"
-            android:padding="18dp">
+            android:paddingVertical="14dp">
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Scooter setup"
-                android:textColor="#111418"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <!-- Mode Toggle -->
             <LinearLayout
+                android:id="@+id/wellMode"
                 android:layout_width="match_parent"
-                android:layout_height="42dp"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_well"
+                android:layout_height="40dp"
+                android:layout_marginHorizontal="18dp"
                 android:orientation="horizontal"
-                android:padding="4dp">
+                android:padding="3dp">
 
                 <TextView
                     android:id="@+id/tabPairing"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_pill_white"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
                     android:text="Pairing"
-                    android:textColor="#111418"
+                    android:textColor="#0E141B"
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
@@ -406,283 +652,417 @@
                     android:focusable="true"
                     android:gravity="center"
                     android:text="Reconnect"
-                    android:textColor="#636C7A"
+                    android:textColor="#647082"
                     android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <EditText
-                android:id="@+id/etKey"
+            <View
+                android:id="@+id/divConn1"
                 android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/bg_well"
-                android:hint="Scooter name / 11-char pairing key"
-                android:inputType="text"
-                android:maxLength="11"
-                android:paddingHorizontal="14dp"
-                android:singleLine="true"
-                android:textColor="#111418"
-                android:textColorHint="#8A94A6"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:layout_height="1dp"
+                android:layout_marginTop="14dp"
+                android:background="#E8ECF2" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="18dp"
+                android:paddingVertical="10dp">
+
+                <TextView
+                    android:id="@+id/lblKey"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="12dp"
+                    android:text="Scooter key"
+                    android:textColor="#647082"
+                    android:textSize="13sp" />
+
+                <EditText
+                    android:id="@+id/etKey"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_weight="1"
+                    android:background="@null"
+                    android:fontFamily="monospace"
+                    android:gravity="end|center_vertical"
+                    android:hint="Up to 11 chars"
+                    android:inputType="text"
+                    android:maxLength="11"
+                    android:singleLine="true"
+                    android:textColor="#0E141B"
+                    android:textColorHint="#8A94A6"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <View
+                android:id="@+id/divConn2"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#E8ECF2" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:gravity="center_vertical"
                 android:orientation="horizontal">
 
                 <TextView
                     android:id="@+id/btnTokenHelper"
                     android:layout_width="0dp"
-                    android:layout_height="36dp"
-                    android:layout_marginEnd="6dp"
+                    android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_well"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
-                    android:text="Token help"
-                    android:textColor="#111418"
-                    android:textSize="12sp"
+                    android:text="How to find key"
+                    android:textColor="#0E141B"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
+
+                <View
+                    android:id="@+id/divConnVert"
+                    android:layout_width="1dp"
+                    android:layout_height="20dp"
+                    android:background="#E8ECF2" />
 
                 <TextView
                     android:id="@+id/btnForceRepair"
                     android:layout_width="0dp"
-                    android:layout_height="36dp"
+                    android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_well"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
                     android:text="Force re-pair"
-                    android:textColor="#111418"
-                    android:textSize="12sp"
+                    android:textColor="#DC2626"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
+        </LinearLayout>
 
+        <!-- RIDING & ALERTS -->
+        <TextView
+            android:id="@+id/secAlertsLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_marginTop="24dp"
+            android:layout_marginBottom="10dp"
+            android:fontFamily="monospace"
+            android:letterSpacing="0.14"
+            android:text="RIDING &amp; ALERTS"
+            android:textColor="#6B7788"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:id="@+id/cardAlerts"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- WA to Music Row -->
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal">
+                android:layout_height="56dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="18dp">
 
-                <TextView
-                    android:id="@+id/btnNightMode"
+                <LinearLayout
                     android:layout_width="0dp"
-                    android:layout_height="36dp"
-                    android:layout_marginEnd="6dp"
+                    android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_well"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="Night: Off"
-                    android:textColor="#111418"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/lblWaTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="WhatsApp in music line"
+                        android:textColor="#0E141B"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/lblWaSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Shows alerts while riding (t=2)"
+                        android:textColor="#647082"
+                        android:textSize="11sp" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/btnWaFallback"
-                    android:layout_width="0dp"
-                    android:layout_height="36dp"
-                    android:layout_marginEnd="6dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_well"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
-                    android:text="WA→Music: On"
-                    android:textColor="#111418"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/btnRideHistory"
-                    android:layout_width="0dp"
-                    android:layout_height="36dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_well"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="History: Off"
-                    android:textColor="#111418"
+                    android:minWidth="58dp"
+                    android:paddingHorizontal="12dp"
+                    android:text="Off"
+                    android:textColor="#0E141B"
                     android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
+            <View
+                android:id="@+id/divAlerts1"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginStart="18dp"
+                android:background="#E8ECF2" />
+
+            <!-- Ride History Row -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="18dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/lblHistoryTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Local ride history"
+                        android:textColor="#0E141B"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/lblHistorySub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Stored only on this phone"
+                        android:textColor="#647082"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/btnRideHistory"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minWidth="58dp"
+                    android:paddingHorizontal="12dp"
+                    android:text="Off"
+                    android:textColor="#0E141B"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <View
+                android:id="@+id/divAlerts2"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginStart="18dp"
+                android:background="#E8ECF2" />
+
+            <!-- Quick-Reply SMS Row -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:paddingHorizontal="18dp"
+                android:paddingVertical="10dp">
 
                 <EditText
                     android:id="@+id/etQuickReplySms"
                     android:layout_width="0dp"
-                    android:layout_height="44dp"
+                    android:layout_height="40dp"
                     android:layout_marginEnd="8dp"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_well"
-                    android:hint="Quick-reply SMS on call decline"
+                    android:background="@null"
+                    android:hint="Quick-reply SMS on decline"
                     android:inputType="text"
-                    android:paddingHorizontal="14dp"
                     android:singleLine="true"
-                    android:textColor="#111418"
+                    android:textColor="#0E141B"
                     android:textColorHint="#8A94A6"
                     android:textSize="13sp" />
 
                 <TextView
                     android:id="@+id/btnSaveSms"
-                    android:layout_width="68dp"
-                    android:layout_height="44dp"
-                    android:background="@drawable/bg_well"
+                    android:layout_width="60dp"
+                    android:layout_height="34dp"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
                     android:text="Save"
-                    android:textColor="#111418"
+                    android:textColor="#059669"
                     android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
+        </LinearLayout>
+
+        <!-- ROUTING & DASH -->
+        <TextView
+            android:id="@+id/secRoutingLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_marginTop="24dp"
+            android:layout_marginBottom="10dp"
+            android:fontFamily="monospace"
+            android:letterSpacing="0.14"
+            android:text="ROUTING &amp; DASH"
+            android:textColor="#6B7788"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:id="@+id/cardRouting"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:paddingHorizontal="18dp"
+                android:paddingVertical="10dp">
 
                 <EditText
                     android:id="@+id/etTomTomKey"
                     android:layout_width="0dp"
-                    android:layout_height="44dp"
+                    android:layout_height="40dp"
                     android:layout_marginEnd="8dp"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_well"
-                    android:hint="TomTom API key (optional, live traffic)"
+                    android:background="@null"
+                    android:hint="TomTom API key (optional traffic)"
                     android:inputType="text"
-                    android:paddingHorizontal="14dp"
                     android:singleLine="true"
-                    android:textColor="#111418"
+                    android:textColor="#0E141B"
                     android:textColorHint="#8A94A6"
                     android:textSize="13sp" />
 
                 <TextView
                     android:id="@+id/btnSaveTomTomKey"
-                    android:layout_width="68dp"
-                    android:layout_height="44dp"
-                    android:background="@drawable/bg_well"
+                    android:layout_width="64dp"
+                    android:layout_height="34dp"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
                     android:text="Save"
-                    android:textColor="#111418"
+                    android:textColor="#059669"
                     android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
+            <View
+                android:id="@+id/divRoute1"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginStart="18dp"
+                android:background="#E8ECF2" />
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:paddingHorizontal="18dp"
+                android:paddingVertical="10dp">
 
                 <EditText
                     android:id="@+id/etDashNote"
                     android:layout_width="0dp"
-                    android:layout_height="44dp"
+                    android:layout_height="40dp"
                     android:layout_marginEnd="8dp"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_well"
-                    android:hint="Custom dash note (max 22 chars)"
+                    android:background="@null"
+                    android:hint="Dash note · parked zone (22 chars)"
                     android:inputType="text"
                     android:maxLength="22"
-                    android:paddingHorizontal="14dp"
                     android:singleLine="true"
-                    android:textColor="#111418"
+                    android:textColor="#0E141B"
                     android:textColorHint="#8A94A6"
                     android:textSize="13sp" />
 
                 <TextView
                     android:id="@+id/btnSendDashNote"
-                    android:layout_width="68dp"
-                    android:layout_height="44dp"
-                    android:background="@drawable/bg_well"
+                    android:layout_width="64dp"
+                    android:layout_height="34dp"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
                     android:text="Send"
-                    android:textColor="#111418"
+                    android:textColor="#059669"
                     android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
+        </LinearLayout>
 
+        <!-- SYSTEM -->
+        <TextView
+            android:id="@+id/secSystemLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_marginTop="24dp"
+            android:layout_marginBottom="10dp"
+            android:fontFamily="monospace"
+            android:letterSpacing="0.14"
+            android:text="SYSTEM"
+            android:textColor="#6B7788"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:id="@+id/cardSystem"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- Permissions Row -->
             <LinearLayout
+                android:id="@+id/btnPermissions"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal">
+                android:layout_height="60dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="18dp">
 
-                <TextView
-                    android:id="@+id/btnButtonMap"
-                    android:layout_width="0dp"
-                    android:layout_height="36dp"
-                    android:layout_marginEnd="6dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_well"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="Button map"
-                    android:textColor="#111418"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/btnCheckUpdates"
-                    android:layout_width="0dp"
-                    android:layout_height="36dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_well"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="Check updates"
-                    android:textColor="#111418"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:orientation="horizontal">
+                <ImageView
+                    android:id="@+id/imgPermIcon"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginEnd="14dp"
+                    android:contentDescription="Permissions"
+                    android:src="@drawable/ic_shield" />
 
                 <LinearLayout
-                    android:id="@+id/btnPermissions"
                     android:layout_width="0dp"
-                    android:layout_height="62dp"
-                    android:layout_marginEnd="6dp"
+                    android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_well"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center_vertical"
-                    android:orientation="vertical"
-                    android:paddingHorizontal="14dp">
+                    android:orientation="vertical">
 
                     <TextView
+                        android:id="@+id/tvPermTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Permissions"
-                        android:textColor="#111418"
+                        android:textColor="#0E141B"
                         android:textSize="14sp"
                         android:textStyle="bold" />
 
@@ -690,97 +1070,448 @@
                         android:id="@+id/tvPermSub"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Bluetooth, GPS, Calls"
-                        android:textColor="#636C7A"
+                        android:text="Bluetooth, GPS, calls &amp; battery"
+                        android:textColor="#647082"
                         android:textSize="11sp" />
                 </LinearLayout>
 
+                <ImageView
+                    android:id="@+id/chevPerm"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="Open"
+                    android:src="@drawable/ic_chevron_right" />
+            </LinearLayout>
+
+            <View
+                android:id="@+id/divSys1"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginStart="52dp"
+                android:background="#E8ECF2" />
+
+            <!-- Media Access Row -->
+            <LinearLayout
+                android:id="@+id/btnNotifAccess"
+                android:layout_width="match_parent"
+                android:layout_height="60dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="18dp">
+
+                <ImageView
+                    android:id="@+id/imgNotifIcon"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginEnd="14dp"
+                    android:contentDescription="Media access"
+                    android:src="@drawable/ic_bell" />
+
                 <LinearLayout
-                    android:id="@+id/btnNotifAccess"
                     android:layout_width="0dp"
-                    android:layout_height="62dp"
-                    android:layout_marginStart="6dp"
+                    android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_well"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center_vertical"
-                    android:orientation="vertical"
-                    android:paddingHorizontal="14dp">
+                    android:orientation="vertical">
 
                     <TextView
+                        android:id="@+id/tvNotifTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Media access"
-                        android:textColor="#111418"
+                        android:text="Media &amp; notification access"
+                        android:textColor="#0E141B"
                         android:textSize="14sp"
                         android:textStyle="bold" />
 
                     <TextView
+                        android:id="@+id/tvNotifSub"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Spotify &amp; notifications"
-                        android:textColor="#636C7A"
+                        android:text="Spotify playback &amp; WhatsApp alerts"
+                        android:textColor="#647082"
                         android:textSize="11sp" />
                 </LinearLayout>
+
+                <ImageView
+                    android:id="@+id/chevNotif"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="Open"
+                    android:src="@drawable/ic_chevron_right" />
+            </LinearLayout>
+
+            <View
+                android:id="@+id/divSys2"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginStart="52dp"
+                android:background="#E8ECF2" />
+
+            <!-- Appearance Row -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="18dp">
+
+                <ImageView
+                    android:id="@+id/imgThemeRowIcon"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginEnd="14dp"
+                    android:contentDescription="Appearance"
+                    android:src="@drawable/ic_moon" />
+
+                <TextView
+                    android:id="@+id/lblThemeRow"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Appearance"
+                    android:textColor="#0E141B"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnNightMode"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingHorizontal="12dp"
+                    android:text="Light"
+                    android:textColor="#0E141B"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <View
+                android:id="@+id/divSys3"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginStart="52dp"
+                android:background="#E8ECF2" />
+
+            <!-- Check Updates Row -->
+            <LinearLayout
+                android:id="@+id/rowCheckUpdates"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="18dp">
+
+                <TextView
+                    android:id="@+id/btnCheckUpdates"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:text="Check for updates"
+                    android:textColor="#0E141B"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <ImageView
+                    android:id="@+id/chevUpdates"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="Check updates"
+                    android:src="@drawable/ic_chevron_right" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Quiet Diagnostics Row -->
+        <!-- EXPERIMENTAL -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:gravity="center"
+            android:layout_marginStart="6dp"
+            android:layout_marginTop="28dp"
+            android:layout_marginBottom="10dp"
+            android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <TextView
-                android:id="@+id/btnTestNav"
+                android:id="@+id/secExpLabel"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:clickable="true"
-                android:focusable="true"
-                android:paddingHorizontal="14dp"
-                android:paddingVertical="8dp"
-                android:text="Test turn"
-                android:textColor="#636C7A"
-                android:textSize="13sp"
+                android:fontFamily="monospace"
+                android:letterSpacing="0.14"
+                android:text="EXPERIMENTAL"
+                android:textColor="#6B7788"
+                android:textSize="10sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/btnTestCall"
+                android:id="@+id/tagBeta"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:clickable="true"
-                android:focusable="true"
-                android:paddingHorizontal="14dp"
-                android:paddingVertical="8dp"
-                android:text="Test call"
-                android:textColor="#636C7A"
-                android:textSize="13sp"
+                android:layout_marginStart="8dp"
+                android:fontFamily="monospace"
+                android:letterSpacing="0.1"
+                android:paddingHorizontal="7dp"
+                android:paddingVertical="2dp"
+                android:text="BETA"
+                android:textColor="#B45309"
+                android:textSize="8sp"
                 android:textStyle="bold" />
+        </LinearLayout>
 
-            <TextView
-                android:id="@+id/btnToggleLogs"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+        <LinearLayout
+            android:id="@+id/cardExperimental"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- Konarc S125 / 450S Variant Info Row -->
+            <LinearLayout
+                android:id="@+id/rowKonarcInfo"
+                android:layout_width="match_parent"
+                android:layout_height="64dp"
                 android:clickable="true"
                 android:focusable="true"
-                android:paddingHorizontal="14dp"
-                android:paddingVertical="8dp"
-                android:text="Debug log"
-                android:textColor="#162538"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="18dp">
+
+                <ImageView
+                    android:id="@+id/imgExpIcon"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginEnd="14dp"
+                    android:contentDescription="Experimental"
+                    android:src="@drawable/ic_flask" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tvKonarcTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Konarc S125 &amp; 450S"
+                        android:textColor="#0E141B"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvKonarcSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Untested DeepView variants · auto-detect on"
+                        android:textColor="#647082"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <ImageView
+                    android:id="@+id/chevKonarc"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="Info"
+                    android:src="@drawable/ic_chevron_right" />
+            </LinearLayout>
+
+            <View
+                android:id="@+id/divExp1"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginStart="52dp"
+                android:background="#E8ECF2" />
+
+            <!-- Handlebar Button Mapper Row -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="60dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="18dp">
+
+                <ImageView
+                    android:id="@+id/imgMapperIcon"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginEnd="14dp"
+                    android:contentDescription="Button mapper"
+                    android:src="@drawable/ic_sliders" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/btnButtonMap"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:text="Handlebar button mapper"
+                        android:textColor="#0E141B"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvMapperSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Inspect live RX bytes &amp; remap controls"
+                        android:textColor="#647082"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <ImageView
+                    android:id="@+id/chevMapper"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="Open"
+                    android:src="@drawable/ic_chevron_right" />
+            </LinearLayout>
+
+            <View
+                android:id="@+id/divExp2"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginStart="52dp"
+                android:background="#E8ECF2" />
+
+            <!-- Direct Dash Icon Probe Row -->
+            <LinearLayout
+                android:id="@+id/btnDashProbe"
+                android:layout_width="match_parent"
+                android:layout_height="60dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="18dp">
+
+                <ImageView
+                    android:id="@+id/imgProbeIcon"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginEnd="14dp"
+                    android:contentDescription="Dash probe"
+                    android:src="@drawable/ic_bolt" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tvProbeTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Dash icon probe"
+                        android:textColor="#0E141B"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvProbeSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Test packet types &amp; TBT icons with live ACK"
+                        android:textColor="#647082"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <ImageView
+                    android:id="@+id/chevProbe"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="Open"
+                    android:src="@drawable/ic_chevron_right" />
+            </LinearLayout>
+
+            <View
+                android:id="@+id/divExp3"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#E8ECF2" />
+
+            <!-- Inline Lab Diagnostics Row -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btnTestNav"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:fontFamily="monospace"
+                    android:gravity="center"
+                    android:text="TEST TURN"
+                    android:textColor="#647082"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <View
+                    android:id="@+id/divExpV1"
+                    android:layout_width="1dp"
+                    android:layout_height="18dp"
+                    android:background="#E8ECF2" />
+
+                <TextView
+                    android:id="@+id/btnTestCall"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:fontFamily="monospace"
+                    android:gravity="center"
+                    android:text="TEST CALL"
+                    android:textColor="#647082"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <View
+                    android:id="@+id/divExpV2"
+                    android:layout_width="1dp"
+                    android:layout_height="18dp"
+                    android:background="#E8ECF2" />
+
+                <TextView
+                    android:id="@+id/btnToggleLogs"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:fontFamily="monospace"
+                    android:gravity="center"
+                    android:text="DEBUG LOG"
+                    android:textColor="#0E141B"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
 
         <ScrollView
             android:id="@+id/scrollLogs"
             android:layout_width="match_parent"
-            android:layout_height="170dp"
-            android:layout_marginTop="6dp"
+            android:layout_height="180dp"
+            android:layout_marginTop="12dp"
             android:background="@drawable/bg_hero"
-            android:padding="12dp"
+            android:padding="14dp"
             android:visibility="gone">
 
             <TextView
@@ -788,7 +1519,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:fontFamily="monospace"
-                android:textColor="#7BF1A8"
+                android:lineSpacingMultiplier="1.2"
+                android:textColor="#3DF7BA"
                 android:textSize="11sp" />
         </ScrollView>
 

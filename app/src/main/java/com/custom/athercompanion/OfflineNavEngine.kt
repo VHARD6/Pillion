@@ -53,6 +53,18 @@ object OfflineNavEngine {
         private set
 
     @Volatile
+    var currentIconId = 9
+        private set
+
+    @Volatile
+    var currentDistMeters = 0
+        private set
+
+    @Volatile
+    var currentEtaMin = 0
+        private set
+
+    @Volatile
     var activeDestLat: Double? = null
         private set
 
@@ -132,6 +144,9 @@ object OfflineNavEngine {
         stepArcMeters = DoubleArray(0)
         maxRiderArcMeters = 0.0
         stepIdx = 0
+        currentIconId = 9
+        currentDistMeters = 0
+        currentEtaMin = 0
         isRerouting = false
         activeDestLat = null
         activeDestLon = null
@@ -609,6 +624,9 @@ object OfflineNavEngine {
 
         currentInstruction = "${next.instruction} (${roundedDistToTurn}m)"
         currentSummary = "ETA ${etaMin}m • ${String.format(Locale.US, "%.1f", remDist / 1000f)} km left"
+        currentIconId = snap.displayIcon
+        currentDistMeters = roundedDistToTurn
+        currentEtaMin = etaMin
         notifyUi()
 
         val iconToSend = snap.displayIcon
@@ -658,6 +676,7 @@ object OfflineNavEngine {
         AtherBleService.log("Nav: Off route — rerouting to ${destLabel.ifBlank { "destination" }}...")
         currentInstruction = "Off route — rerouting..."
         currentSummary = "Recalculating to ${destLabel.ifBlank { "destination" }}"
+        currentIconId = 3
         val svc = AtherBleService.instance
         if (svc != null && AtherBleService.isScooterConnected) {
             svc.enqueue(6, AtherBleProtocol.buildTbtData(3, 0, 0, 0, 0))

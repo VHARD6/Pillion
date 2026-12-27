@@ -11,8 +11,8 @@ android {
         applicationId = "com.custom.athercompanion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "2.1-lite"
+        versionCode = 4
+        versionName = "3.1"
     }
 
     buildTypes {

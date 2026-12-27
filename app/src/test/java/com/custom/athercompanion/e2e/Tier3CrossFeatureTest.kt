@@ -202,8 +202,8 @@ class Tier3CrossFeatureTest {
     @Test
     fun t3_14_uiLayoutMaintainsThemeWhileAddingSavedPlacesAndSmsConfig() {
         val layout = E2eSupport.projectFile("app/src/main/res/layout/activity_main.xml").readText()
-        assertTrue(layout.contains("#F4F5F7"))
-        assertTrue(layout.contains("#111418"))
+        assertTrue(layout.contains("#F2F4F8"))
+        assertTrue(layout.contains("#0E141B"))
         assertFalse(layout.contains("androidx."))
         assertFalse(layout.contains("com.google.android.material"))
         assertTrue(layout.lowercase().contains("saved") || layout.lowercase().contains("favorite"))

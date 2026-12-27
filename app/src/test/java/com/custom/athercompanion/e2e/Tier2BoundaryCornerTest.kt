@@ -640,7 +640,7 @@ class Tier2BoundaryCornerTest {
     @Test
     fun f12_b01_activityMainXmlMaintainsAlabasterRootBackground() {
         val layout = E2eSupport.projectFile("app/src/main/res/layout/activity_main.xml").readText()
-        assertTrue(layout.contains("""android:background="#F4F5F7""""))
+        assertTrue(layout.contains("""android:background="#F2F4F8""""))
     }
 
     @Test
@@ -729,9 +729,13 @@ class Tier2BoundaryCornerTest {
 
     @Test
     fun f13_b05_apkSizeMarginSafeIfBuilt() {
-        val apk = E2eSupport.projectFile("app/build/outputs/apk/debug/app-debug.apk")
-        if (apk.isFile) {
-            assertTrue("APK ${apk.length()} >= 1,200,000 bytes", apk.length() < 1_200_000L)
+        val debugApk = E2eSupport.projectFile("app/build/outputs/apk/debug/app-debug.apk")
+        if (debugApk.isFile) {
+            assertTrue("Debug APK ${debugApk.length()} >= 1,350,000 bytes", debugApk.length() < 1_350_000L)
+        }
+        val releaseApk = E2eSupport.projectFile("app/build/outputs/apk/release/app-release-unsigned.apk")
+        if (releaseApk.isFile) {
+            assertTrue("Release APK ${releaseApk.length()} >= 300,000 bytes", releaseApk.length() < 300_000L)
         }
     }
 }

@@ -18,11 +18,53 @@ import android.widget.TextView
 
 class MainActivity : Activity() {
 
+    private lateinit var rootScroll: ScrollView
+    private lateinit var tvBrand: TextView
+    private lateinit var tvBrandSub: TextView
+    private lateinit var btnThemeToggle: android.widget.ImageView
+    private lateinit var badgeContainer: View
+    private lateinit var dotStatus: View
     private lateinit var tvBadge: TextView
     private lateinit var viewMintBar: View
+    private lateinit var radarView: RadarStatusView
+    private lateinit var tvDashPreviewNav: TextView
+    private lateinit var tvDashPreviewMedia: TextView
     private lateinit var tvStatus: TextView
     private lateinit var tvSubStatus: TextView
     private lateinit var btnStartStop: TextView
+    private lateinit var cardNav: View
+    private lateinit var navBadgeBox: View
+    private lateinit var navArrowView: NavArrowView
+    private lateinit var cardMedia: View
+    private lateinit var mediaBadgeBox: View
+    private lateinit var imgMusicIcon: android.widget.ImageView
+    private lateinit var eqView: EqualizerView
+    private lateinit var wellTransport: View
+    private lateinit var cardConnection: View
+    private lateinit var cardAlerts: View
+    private lateinit var cardRouting: View
+    private lateinit var cardSystem: View
+    private lateinit var cardExperimental: View
+    private lateinit var wellMode: View
+    private lateinit var imgPermIcon: android.widget.ImageView
+    private lateinit var tvPermTitle: TextView
+    private lateinit var imgNotifIcon: android.widget.ImageView
+    private lateinit var tvNotifTitle: TextView
+    private lateinit var tvNotifSub: TextView
+    private lateinit var imgThemeRowIcon: android.widget.ImageView
+    private lateinit var lblThemeRow: TextView
+    private lateinit var rowCheckUpdates: View
+    private lateinit var rowKonarcInfo: View
+    private lateinit var btnDashProbe: View
+    private lateinit var imgExpIcon: android.widget.ImageView
+    private lateinit var tvKonarcTitle: TextView
+    private lateinit var tvKonarcSub: TextView
+    private lateinit var imgMapperIcon: android.widget.ImageView
+    private lateinit var tvMapperSub: TextView
+    private lateinit var imgProbeIcon: android.widget.ImageView
+    private lateinit var tvProbeTitle: TextView
+    private lateinit var tvProbeSub: TextView
+    private lateinit var tagBeta: TextView
     private lateinit var tabPairing: TextView
     private lateinit var tabReconnect: TextView
     private lateinit var etKey: EditText
@@ -63,19 +105,61 @@ class MainActivity : Activity() {
 
     private var isPairingMode = true
     private var logsVisible = false
+    private var isDarkMode = false
     private var pulseAnimator: android.animation.ObjectAnimator? = null
+    private var lastBadgeState = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.parseColor("#F4F5F7")
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         setContentView(R.layout.activity_main)
 
+        rootScroll = findViewById(R.id.rootScroll)
+        tvBrand = findViewById(R.id.tvBrand)
+        tvBrandSub = findViewById(R.id.tvBrandSub)
+        btnThemeToggle = findViewById(R.id.btnThemeToggle)
+        badgeContainer = findViewById(R.id.badgeContainer)
+        dotStatus = findViewById(R.id.dotStatus)
         tvBadge = findViewById(R.id.tvBadge)
         viewMintBar = findViewById(R.id.viewMintBar)
+        radarView = findViewById(R.id.radarView)
+        tvDashPreviewNav = findViewById(R.id.tvDashPreviewNav)
+        tvDashPreviewMedia = findViewById(R.id.tvDashPreviewMedia)
         tvStatus = findViewById(R.id.tvStatus)
         tvSubStatus = findViewById(R.id.tvSubStatus)
         btnStartStop = findViewById(R.id.btnStartStop)
+        cardNav = findViewById(R.id.cardNav)
+        navBadgeBox = findViewById(R.id.navBadgeBox)
+        navArrowView = findViewById(R.id.navArrowView)
+        cardMedia = findViewById(R.id.cardMedia)
+        mediaBadgeBox = findViewById(R.id.mediaBadgeBox)
+        imgMusicIcon = findViewById(R.id.imgMusicIcon)
+        eqView = findViewById(R.id.eqView)
+        wellTransport = findViewById(R.id.wellTransport)
+        cardConnection = findViewById(R.id.cardConnection)
+        cardAlerts = findViewById(R.id.cardAlerts)
+        cardRouting = findViewById(R.id.cardRouting)
+        cardSystem = findViewById(R.id.cardSystem)
+        cardExperimental = findViewById(R.id.cardExperimental)
+        wellMode = findViewById(R.id.wellMode)
+        imgPermIcon = findViewById(R.id.imgPermIcon)
+        tvPermTitle = findViewById(R.id.tvPermTitle)
+        imgNotifIcon = findViewById(R.id.imgNotifIcon)
+        tvNotifTitle = findViewById(R.id.tvNotifTitle)
+        tvNotifSub = findViewById(R.id.tvNotifSub)
+        imgThemeRowIcon = findViewById(R.id.imgThemeRowIcon)
+        lblThemeRow = findViewById(R.id.lblThemeRow)
+        rowCheckUpdates = findViewById(R.id.rowCheckUpdates)
+        rowKonarcInfo = findViewById(R.id.rowKonarcInfo)
+        btnDashProbe = findViewById(R.id.btnDashProbe)
+        imgExpIcon = findViewById(R.id.imgExpIcon)
+        tvKonarcTitle = findViewById(R.id.tvKonarcTitle)
+        tvKonarcSub = findViewById(R.id.tvKonarcSub)
+        imgMapperIcon = findViewById(R.id.imgMapperIcon)
+        tvMapperSub = findViewById(R.id.tvMapperSub)
+        imgProbeIcon = findViewById(R.id.imgProbeIcon)
+        tvProbeTitle = findViewById(R.id.tvProbeTitle)
+        tvProbeSub = findViewById(R.id.tvProbeSub)
+        tagBeta = findViewById(R.id.tagBeta)
         tabPairing = findViewById(R.id.tabPairing)
         tabReconnect = findViewById(R.id.tabReconnect)
         etKey = findViewById(R.id.etKey)
@@ -115,21 +199,41 @@ class MainActivity : Activity() {
         tvLogs = findViewById(R.id.tvLogs)
 
         val prefs = getSharedPreferences("ather_companion", MODE_PRIVATE)
-        etKey.setText(prefs.getString("key", ""))
+        val savedKey = prefs.getString("key", "")?.trim().orEmpty()
+        etKey.setText(savedKey)
         etQuickReplySms.setText(SavedPlacesStore.getQuickReplySms(this))
         etTomTomKey.setText(prefs.getString("tomtom_api_key", ""))
         isPairingMode = prefs.getBoolean("pairing_mode", true)
+
+        rowCheckUpdates.setOnClickListener { btnCheckUpdates.performClick() }
+        btnDashProbe.setOnClickListener { showDashProbeChooser() }
+        rowKonarcInfo.setOnClickListener {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Experimental Variants (Beta)")
+                .setMessage(
+                    "Confirmed on Ather Rizta S (DeepView LCD).\n\n" +
+                    "• Ather Konarc S125 (EL platform): Auto-detection for \"Konarc\" is enabled. " +
+                    "Pairing, calls, and music use the same Ather BLE flow; turn-by-turn nav requires AtherStack Pro.\n" +
+                    "• Ather 450S: Same DeepView display class, untested.\n\n" +
+                    "Tips: Force-stop the official Ather app before testing. Use Handlebar button mapper or Dash icon probe if any button or arrow behaves differently."
+                )
+                .setPositiveButton("Got it", null)
+                .show()
+        }
+
         updateModeTabs()
         renderSavedPlaces()
         UpdateChecker.checkForUpdates(this)
         attachPressScale(
             btnStartStop, btnNavGo, btnSavePlace, btnPickOnMap, btnNearestCharger,
             btnPrev, btnPlayPause, btnNext, btnSaveSms, btnSaveTomTomKey,
-            btnSendDashNote, btnButtonMap, btnCheckUpdates,
+            btnSendDashNote, btnButtonMap, btnDashProbe, rowKonarcInfo,
+            btnCheckUpdates, rowCheckUpdates, btnThemeToggle,
             btnTokenHelper, btnForceRepair, btnNightMode, btnWaFallback,
             btnRideHistory, btnPermissions, btnNotifAccess, btnTestNav,
             btnTestCall, btnToggleLogs
         )
+        playEntranceAnimation()
 
         btnSaveTomTomKey.setOnClickListener {
             val k = etTomTomKey.text.toString().trim()
@@ -424,26 +528,28 @@ class MainActivity : Activity() {
         btnToggleLogs.setOnClickListener {
             logsVisible = !logsVisible
             scrollLogs.visibility = if (logsVisible) View.VISIBLE else View.GONE
-            btnToggleLogs.text = if (logsVisible) "Hide log" else "Debug log"
+            btnToggleLogs.text = if (logsVisible) "HIDE LOG" else "DEBUG LOG"
             if (logsVisible) refreshUi()
         }
 
-        val applyNightMode = { enabled: Boolean ->
-            val rootView = findViewById<View>(android.R.id.content)
-            rootView.setBackgroundColor(Color.parseColor(if (enabled) "#0B1220" else "#F4F5F7"))
-            window.statusBarColor = Color.parseColor(if (enabled) "#0B1220" else "#F4F5F7")
-            btnNightMode.text = if (enabled) "Night: On" else "Night: Off"
-        }
-        applyNightMode(prefs.getBoolean("night_mode", false))
-        btnNightMode.setOnClickListener {
+        val toggleTheme = {
             val next = !prefs.getBoolean("night_mode", false)
             prefs.edit().putBoolean("night_mode", next).apply()
-            applyNightMode(next)
+            applyTheme(next)
+            btnThemeToggle.animate().rotationBy(180f).setDuration(260L).start()
         }
+        applyTheme(prefs.getBoolean("night_mode", false))
+        btnNightMode.setOnClickListener { toggleTheme() }
+        btnThemeToggle.setOnClickListener { toggleTheme() }
 
         val syncWaLabel = {
             val on = prefs.getBoolean("wa_music_fallback", false)
-            btnWaFallback.text = if (on) "WA→Music: On" else "WA→Music: Off"
+            btnWaFallback.text = if (on) "On" else "Off"
+            btnWaFallback.background = makeRoundedBg(
+                if (on) (if (isDarkMode) "#1D00E5A3" else "#1A059669") else (if (isDarkMode) "#1E2736" else "#EEF1F6"),
+                null, 999f, if (isDarkMode) "#28FFFFFF" else "#140E141B"
+            )
+            btnWaFallback.setTextColor(Color.parseColor(if (on) (if (isDarkMode) "#3DF7BA" else "#047857") else (if (isDarkMode) "#8A99AF" else "#647082")))
         }
         syncWaLabel()
         btnWaFallback.setOnClickListener {
@@ -453,7 +559,13 @@ class MainActivity : Activity() {
         }
 
         val syncHistoryLabel = {
-            btnRideHistory.text = if (RideHistoryStore.isEnabled(this)) "History: On" else "History: Off"
+            val on = RideHistoryStore.isEnabled(this)
+            btnRideHistory.text = if (on) "On" else "Off"
+            btnRideHistory.background = makeRoundedBg(
+                if (on) (if (isDarkMode) "#1D00E5A3" else "#1A059669") else (if (isDarkMode) "#1E2736" else "#EEF1F6"),
+                null, 999f, if (isDarkMode) "#28FFFFFF" else "#140E141B"
+            )
+            btnRideHistory.setTextColor(Color.parseColor(if (on) (if (isDarkMode) "#3DF7BA" else "#047857") else (if (isDarkMode) "#8A99AF" else "#647082")))
         }
         syncHistoryLabel()
         btnRideHistory.setOnClickListener {
@@ -541,6 +653,8 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        radarView.setHostActive(true)
+        eqView.setHostActive(true)
         AtherBleService.onStateChanged = { runOnUiThread { refreshUi() } }
         refreshUi()
     }
@@ -548,6 +662,8 @@ class MainActivity : Activity() {
     override fun onPause() {
         AtherBleService.onStateChanged = null
         stopPulse()
+        radarView.setHostActive(false)
+        eqView.setHostActive(false)
         super.onPause()
     }
 
@@ -561,15 +677,203 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun playEntranceAnimation() {
+        val dp = resources.displayMetrics.density
+        val items = listOf<View>(findViewById(R.id.headerRow), findViewById(R.id.cardHero), cardNav, cardMedia, cardConnection, cardAlerts)
+        val decel = android.view.animation.DecelerateInterpolator(2.0f)
+        items.forEachIndexed { idx, v ->
+            v.alpha = 0f
+            v.translationY = 16f * dp
+            v.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(idx * 40L)
+                .setDuration(320L)
+                .setInterpolator(decel)
+                .start()
+        }
+    }
+
+    private fun setCompoundIcon(tv: TextView, resId: Int, tint: Int, sizeDp: Int) {
+        val d = getDrawable(resId)?.mutate() ?: return
+        val px = (sizeDp * resources.displayMetrics.density).toInt()
+        d.setBounds(0, 0, px, px)
+        d.setTint(tint)
+        tv.setCompoundDrawables(d, null, null, null)
+    }
+
+    private fun makeRoundedBg(fillHex: String, strokeHex: String?, radiusDp: Float, rippleHex: String? = null): android.graphics.drawable.Drawable {
+        val dp = resources.displayMetrics.density
+        val shape = android.graphics.drawable.GradientDrawable().apply {
+            setColor(Color.parseColor(fillHex))
+            cornerRadius = radiusDp * dp
+            if (strokeHex != null) {
+                setStroke((1f * dp).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
+            }
+        }
+        return if (rippleHex != null) {
+            android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(Color.parseColor(rippleHex)),
+                shape,
+                null
+            )
+        } else {
+            shape
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyTheme(dark: Boolean) {
+        isDarkMode = dark
+        val bgPage = if (dark) "#080C12" else "#F2F4F8"
+        val bgCard = if (dark) "#111722" else "#FFFFFF"
+        val bgWell = if (dark) "#1A2331" else "#EFF2F6"
+        val dividerColor = Color.parseColor(if (dark) "#1FFFFFFF" else "#EAEEF3")
+        val inkPrimary = Color.parseColor(if (dark) "#F1F5F9" else "#0E141B")
+        val inkMuted = Color.parseColor(if (dark) "#8A99AF" else "#647082")
+        val inkHint = Color.parseColor(if (dark) "#5E6E85" else "#8A94A6")
+        val inkChev = Color.parseColor(if (dark) "#4F5F76" else "#B4BCC8")
+        val ripple = if (dark) "#24FFFFFF" else "#140E141B"
+        val accent = Color.parseColor(if (dark) "#00E5A3" else "#059669")
+        val badgeBg = if (dark) "#161F2D" else "#E9EDF3"
+
+        rootScroll.setBackgroundColor(Color.parseColor(bgPage))
+        findViewById<View>(android.R.id.content).setBackgroundColor(Color.parseColor(bgPage))
+        window.statusBarColor = Color.parseColor(bgPage)
+        window.navigationBarColor = Color.parseColor(bgPage)
+        window.decorView.systemUiVisibility = if (dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+
+        // Header
+        tvBrand.setTextColor(inkPrimary)
+        tvBrandSub.setTextColor(inkMuted)
+        btnThemeToggle.setImageResource(if (dark) R.drawable.ic_sun else R.drawable.ic_moon)
+        btnThemeToggle.setColorFilter(if (dark) Color.parseColor("#FDE68A") else Color.parseColor("#334155"))
+        btnThemeToggle.background = makeRoundedBg(badgeBg, null, 999f, ripple)
+        badgeContainer.background = makeRoundedBg(badgeBg, null, 999f)
+
+        // Frameless tonal category surfaces (zero heavy outer strokes!)
+        listOf(cardNav, cardMedia, cardConnection, cardAlerts, cardRouting, cardSystem, cardExperimental).forEach {
+            it.background = makeRoundedBg(bgCard, null, 24f)
+        }
+
+        // Section headers
+        listOf(
+            R.id.secNavLabel, R.id.secAudioLabel, R.id.secConnLabel,
+            R.id.secAlertsLabel, R.id.secRoutingLabel, R.id.secSystemLabel, R.id.secExpLabel
+        ).forEach { findViewById<TextView>(it).setTextColor(inkMuted) }
+
+        // Internal hairline dividers
+        listOf(
+            R.id.divNav1, R.id.divNav2, R.id.divNavVert,
+            R.id.divConn1, R.id.divConn2, R.id.divConnVert,
+            R.id.divAlerts1, R.id.divAlerts2, R.id.divRoute1,
+            R.id.divSys1, R.id.divSys2, R.id.divSys3,
+            R.id.divExp1, R.id.divExp2, R.id.divExp3, R.id.divExpV1, R.id.divExpV2
+        ).forEach { findViewById<View>(it).setBackgroundColor(dividerColor) }
+
+        // Primary & muted copy
+        listOf(
+            tvNavInstruction, tvTrackTitle, tvPermTitle, tvNotifTitle, lblThemeRow,
+            btnCheckUpdates, tvKonarcTitle, btnButtonMap, tvProbeTitle, btnToggleLogs,
+            btnTokenHelper, btnPickOnMap
+        ).forEach { it.setTextColor(inkPrimary) }
+        listOf(
+            tvNavSummary, tvTrackArtist, tvPermSub, tvNotifSub,
+            tvKonarcSub, tvMapperSub, tvProbeSub, btnTestNav, btnTestCall, btnSavePlace
+        ).forEach { it.setTextColor(inkMuted) }
+        listOf(R.id.lblKey, R.id.lblWaSub, R.id.lblHistorySub).forEach { findViewById<TextView>(it).setTextColor(inkMuted) }
+        listOf(R.id.lblWaTitle, R.id.lblHistoryTitle).forEach { findViewById<TextView>(it).setTextColor(inkPrimary) }
+
+        // Accent buttons & beta pill
+        listOf(btnSaveSms, btnSaveTomTomKey, btnSendDashNote, btnNearestCharger).forEach { it.setTextColor(accent) }
+        tagBeta.background = makeRoundedBg(if (dark) "#2B2110" else "#FEF3C7", null, 999f)
+        tagBeta.setTextColor(Color.parseColor(if (dark) "#FCD34D" else "#B45309"))
+
+        // Badges & icons
+        navBadgeBox.background = makeRoundedBg(if (dark) "#1A00E5A3" else "#16059669", null, 14f)
+        mediaBadgeBox.background = makeRoundedBg(if (dark) "#1A00E5A3" else "#16059669", null, 12f)
+        navArrowView.setTintColor(accent)
+        eqView.setBarColor(accent)
+        imgMusicIcon.setColorFilter(accent)
+        imgPermIcon.setColorFilter(accent)
+        imgNotifIcon.setColorFilter(accent)
+        imgThemeRowIcon.setImageResource(if (dark) R.drawable.ic_sun else R.drawable.ic_moon)
+        imgThemeRowIcon.setColorFilter(if (dark) Color.parseColor("#FDE68A") else inkPrimary)
+        imgExpIcon.setColorFilter(Color.parseColor(if (dark) "#FCD34D" else "#D97706"))
+        imgMapperIcon.setColorFilter(inkPrimary)
+        imgProbeIcon.setColorFilter(accent)
+        listOf(R.id.chevPerm, R.id.chevNotif, R.id.chevUpdates, R.id.chevKonarc, R.id.chevMapper, R.id.chevProbe).forEach {
+            findViewById<android.widget.ImageView>(it).setColorFilter(inkChev)
+        }
+
+        // Recessed wells & inputs (no heavy inner borders!)
+        listOf(wellTransport, wellMode).forEach { it.background = makeRoundedBg(bgWell, null, 999f) }
+        etDestination.background = makeRoundedBg(bgWell, null, 12f)
+        listOf(etDestination, etKey, etQuickReplySms, etTomTomKey, etDashNote).forEach {
+            it.setTextColor(inkPrimary)
+            it.setHintTextColor(inkHint)
+        }
+        listOf(btnPermissions, btnNotifAccess, rowCheckUpdates, rowKonarcInfo, btnDashProbe).forEach {
+            it.background = makeRoundedBg("#00000000", null, 0f, ripple)
+        }
+
+        // Action icons inside Nav & Transport
+        setCompoundIcon(btnPickOnMap, R.drawable.ic_map, inkPrimary, 16)
+        setCompoundIcon(btnNearestCharger, R.drawable.ic_bolt, accent, 16)
+        btnNavGo.background = makeRoundedBg(if (dark) "#F1F5F9" else "#0F172A", null, 999f, ripple)
+        btnNavGo.setTextColor(if (dark) Color.parseColor("#0B1220") else Color.WHITE)
+        setCompoundIcon(btnPrev, R.drawable.ic_skip_prev, inkPrimary, 14)
+        setCompoundIcon(btnNext, R.drawable.ic_skip_next, inkPrimary, 14)
+        setCompoundIcon(
+            btnPlayPause,
+            if (AtherNotificationListener.isMediaPlaying) R.drawable.ic_pause else R.drawable.ic_play,
+            inkPrimary,
+            14
+        )
+        btnPrev.setTextColor(inkPrimary)
+        btnNext.setTextColor(inkPrimary)
+        btnPlayPause.setTextColor(inkPrimary)
+
+        btnNightMode.text = if (dark) "Dark" else "Light"
+        btnNightMode.background = makeRoundedBg(bgWell, null, 999f, ripple)
+        btnNightMode.setTextColor(inkPrimary)
+
+        val waOn = getSharedPreferences("ather_companion", MODE_PRIVATE).getBoolean("wa_music_fallback", false)
+        btnWaFallback.text = if (waOn) "On" else "Off"
+        btnWaFallback.background = makeRoundedBg(
+            if (waOn) (if (dark) "#1D00E5A3" else "#1A059669") else bgWell,
+            null, 999f, ripple
+        )
+        btnWaFallback.setTextColor(Color.parseColor(if (waOn) (if (dark) "#3DF7BA" else "#047857") else (if (dark) "#8A99AF" else "#647082")))
+
+        val histOn = RideHistoryStore.isEnabled(this)
+        btnRideHistory.text = if (histOn) "On" else "Off"
+        btnRideHistory.background = makeRoundedBg(
+            if (histOn) (if (dark) "#1D00E5A3" else "#1A059669") else bgWell,
+            null, 999f, ripple
+        )
+        btnRideHistory.setTextColor(Color.parseColor(if (histOn) (if (dark) "#3DF7BA" else "#047857") else (if (dark) "#8A99AF" else "#647082")))
+
+        updateModeTabs()
+        renderSavedPlaces()
+    }
+
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private fun attachPressScale(vararg views: View) {
+        val springUp = android.view.animation.OvershootInterpolator(2.1f)
         for (v in views) {
             v.setOnTouchListener { view, event ->
                 when (event.actionMasked) {
-                    android.view.MotionEvent.ACTION_DOWN ->
-                        view.animate().scaleX(0.95f).scaleY(0.95f).setDuration(60L).start()
-                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
-                        view.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        view.animate().scaleX(0.955f).scaleY(0.955f).setDuration(65L).start()
+                    }
+                    android.view.MotionEvent.ACTION_UP -> {
+                        view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                        view.animate().scaleX(1f).scaleY(1f).setDuration(190L).setInterpolator(springUp).start()
+                    }
+                    android.view.MotionEvent.ACTION_CANCEL -> {
+                        view.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+                    }
                 }
                 false
             }
@@ -582,97 +886,141 @@ class MainActivity : Activity() {
     }
 
     private fun updateModeTabs() {
+        val activeBg = makeRoundedBg(if (isDarkMode) "#2A384D" else "#FFFFFF", null, 999f)
+        val activeInk = Color.parseColor(if (isDarkMode) "#F8FAFC" else "#0E141B")
+        val idleInk = Color.parseColor(if (isDarkMode) "#8A99AF" else "#647082")
         if (isPairingMode) {
-            tabPairing.setBackgroundResource(R.drawable.bg_pill_white)
-            tabPairing.setTextColor(Color.parseColor("#111418"))
+            tabPairing.background = activeBg
+            tabPairing.setTextColor(activeInk)
             tabReconnect.background = null
-            tabReconnect.setTextColor(Color.parseColor("#636C7A"))
+            tabReconnect.setTextColor(idleInk)
         } else {
-            tabReconnect.setBackgroundResource(R.drawable.bg_pill_white)
-            tabReconnect.setTextColor(Color.parseColor("#111418"))
+            tabReconnect.background = activeBg
+            tabReconnect.setTextColor(activeInk)
             tabPairing.background = null
-            tabPairing.setTextColor(Color.parseColor("#636C7A"))
+            tabPairing.setTextColor(idleInk)
         }
     }
 
     private fun refreshUi() {
         val running = AtherBleService.isRunning
         val connected = AtherBleService.isScooterConnected
+        val prefs = getSharedPreferences("ather_companion", MODE_PRIVATE)
 
+        val stateKey: String
         when {
             connected -> {
-                tvBadge.text = "Connected"
-                tvBadge.setTextColor(Color.parseColor("#15803D"))
+                stateKey = "connected"
+                tvBadge.text = "CONNECTED"
+                tvBadge.setTextColor(Color.parseColor(if (isDarkMode) "#3DF7BA" else "#047857"))
+                dotStatus.background = makeRoundedBg("#00E5A3", null, 999f)
+                radarView.setMode(RadarStatusView.Mode.CONNECTED)
                 stopPulse()
                 viewMintBar.alpha = 1.0f
                 tvStatus.text = "Connected to ${AtherBleService.connectedDeviceName}"
-                tvSubStatus.text = "Navigation, music & calls active"
+                tvSubStatus.text = "Navigation, music & calls synced"
                 btnStartStop.setBackgroundResource(R.drawable.bg_pill_navy_subtle)
-                btnStartStop.setTextColor(Color.parseColor("#FFFFFF"))
+                btnStartStop.setTextColor(Color.WHITE)
                 btnStartStop.text = "Disconnect"
             }
             running -> {
-                tvBadge.text = "Searching"
-                tvBadge.setTextColor(Color.parseColor("#162538"))
+                stateKey = "searching"
+                tvBadge.text = "SEARCHING"
+                tvBadge.setTextColor(Color.parseColor(if (isDarkMode) "#FDE68A" else "#92400E"))
+                dotStatus.background = makeRoundedBg("#F59E0B", null, 999f)
+                radarView.setMode(RadarStatusView.Mode.SEARCHING)
                 startPulse(0.35f, 1.0f)
-                tvStatus.text = "Looking for your Rizta S"
+                tvStatus.text = "Scanning for scooter"
                 val label = AtherBleService.activeAdvertiseLabel.ifBlank { "Starting Bluetooth bridge" }
                 tvSubStatus.text = "Trying $label"
                 btnStartStop.setBackgroundResource(R.drawable.bg_pill_navy_subtle)
-                btnStartStop.setTextColor(Color.parseColor("#FFFFFF"))
+                btnStartStop.setTextColor(Color.WHITE)
                 btnStartStop.text = "Stop searching"
             }
             else -> {
-                tvBadge.text = "Offline"
-                tvBadge.setTextColor(Color.parseColor("#5B6472"))
+                stateKey = "offline"
+                tvBadge.text = "OFFLINE"
+                tvBadge.setTextColor(Color.parseColor(if (isDarkMode) "#8A99AF" else "#5B6472"))
+                dotStatus.background = makeRoundedBg("#94A3B8", null, 999f)
+                radarView.setMode(RadarStatusView.Mode.OFFLINE)
                 stopPulse()
-                viewMintBar.alpha = 0.25f
+                viewMintBar.alpha = 0.28f
                 tvStatus.text = "Ready to ride"
-                val prefs = getSharedPreferences("ather_companion", MODE_PRIVATE)
                 val lastMs = prefs.getLong("last_synced_ms", 0L)
                 val lastName = prefs.getString("last_synced_name", "")?.trim().orEmpty()
                 tvSubStatus.text = if (lastMs > 0L) {
                     val fmt = java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.getDefault())
                     val whenStr = fmt.format(java.util.Date(lastMs))
-                    if (lastName.isNotEmpty()) "Last synced: $whenStr ($lastName)" else "Last synced: $whenStr"
+                    if (lastName.isNotEmpty()) "Last synced: $whenStr · $lastName" else "Last synced: $whenStr"
                 } else {
-                    "Tap Connect scooter when near your Rizta S"
+                    "Tap Connect scooter when near your Ather"
                 }
                 btnStartStop.setBackgroundResource(R.drawable.bg_pill_mint)
-                btnStartStop.setTextColor(Color.parseColor("#111418"))
+                btnStartStop.setTextColor(Color.parseColor("#091310"))
                 btnStartStop.text = "Connect scooter"
             }
         }
+        if (stateKey != lastBadgeState) {
+            lastBadgeState = stateKey
+            badgeContainer.animate().scaleX(1.06f).scaleY(1.06f).setDuration(110L).withEndAction {
+                badgeContainer.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+            }.start()
+        }
 
+        // Navigation card + live mini-cluster preview
         if (OfflineNavEngine.isNavigating || OfflineNavEngine.currentInstruction.isNotBlank()) {
             tvNavInstruction.text = OfflineNavEngine.currentInstruction
             tvNavSummary.text = OfflineNavEngine.currentSummary
             btnNavGo.text = if (OfflineNavEngine.isNavigating) "Stop" else "Route"
+            navArrowView.setIconId(OfflineNavEngine.currentIconId)
+            val d = OfflineNavEngine.currentDistMeters
+            val eta = OfflineNavEngine.currentEtaMin
+            tvDashPreviewNav.text = if (d > 0 && eta > 0) "${d}M · ${eta}M ETA" else OfflineNavEngine.currentInstruction.take(14).uppercase()
+            tvDashPreviewNav.setTextColor(Color.parseColor("#3DF7BA"))
         } else {
             tvNavInstruction.text = "Where to?"
             tvNavSummary.text = "Pick on map, type a place, or share from Maps"
             btnNavGo.text = "Route"
+            navArrowView.setIconId(9)
+            tvDashPreviewNav.text = "IDLE"
+            tvDashPreviewNav.setTextColor(Color.parseColor("#94A3B8"))
         }
 
+        // Media card + live equalizer + mini-cluster preview
         val title = AtherNotificationListener.currentTrackTitle
+        val playing = AtherNotificationListener.isMediaPlaying
+        eqView.setPlaying(playing && title.isNotBlank())
+        val playTint = Color.parseColor(if (isDarkMode) "#F1F5F9" else "#0E141B")
         if (title.isNotBlank()) {
             tvTrackTitle.text = title
             val artist = AtherNotificationListener.currentTrackArtist
-            val stateLabel = if (AtherNotificationListener.isMediaPlaying) "Playing on earbuds" else "Paused"
-            tvTrackArtist.text = if (artist.isNotBlank()) "$artist, $stateLabel" else stateLabel
-            btnPlayPause.text = if (AtherNotificationListener.isMediaPlaying) "Pause" else "Play"
+            val stateLabel = if (playing) "Playing on earbuds" else "Paused"
+            tvTrackArtist.text = if (artist.isNotBlank()) "$artist · $stateLabel" else stateLabel
+            btnPlayPause.text = if (playing) "Pause" else "Play"
+            setCompoundIcon(btnPlayPause, if (playing) R.drawable.ic_pause else R.drawable.ic_play, playTint, 14)
+            tvDashPreviewMedia.text = title.take(11).uppercase()
+            tvDashPreviewMedia.setTextColor(if (playing) Color.parseColor("#3DF7BA") else Color.parseColor("#CBD5E1"))
         } else {
             tvTrackTitle.text = "No active music"
             tvTrackArtist.text = "Play Spotify on earbuds, control from dash"
-            btnPlayPause.text = "Play / Pause"
+            btnPlayPause.text = "Play"
+            setCompoundIcon(btnPlayPause, R.drawable.ic_play, playTint, 14)
+            tvDashPreviewMedia.text = "NO AUDIO"
+            tvDashPreviewMedia.setTextColor(Color.parseColor("#94A3B8"))
         }
+        btnPlayPause.background = makeRoundedBg(
+            if (isDarkMode) "#2A384D" else "#FFFFFF",
+            null,
+            999f,
+            if (isDarkMode) "#3300E5A3" else "#140E141B"
+        )
 
         val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
         val batteryOk = pm.isIgnoringBatteryOptimizations(packageName)
         val missingCount = missingRuntimePermissions().size
         tvPermSub.text = when {
-            missingCount > 0 -> "$missingCount permissions needed"
-            !batteryOk -> "Tap to set battery unrestricted"
+            missingCount > 0 -> "$missingCount needed"
+            !batteryOk -> "Set unrestricted"
             else -> "All ready"
         }
 
@@ -744,20 +1092,26 @@ class MainActivity : Activity() {
         if (places.isEmpty()) {
             val empty = TextView(this).apply {
                 text = "No saved places yet"
-                setTextColor(Color.parseColor("#8A94A6"))
+                setTextColor(Color.parseColor(if (isDarkMode) "#5E6E85" else "#8A94A6"))
                 textSize = 12f
             }
             savedPlacesContainer.addView(empty)
             return
         }
+        val chipBgHex = if (isDarkMode) "#1A2331" else "#EFF2F6"
+        val chipInk = Color.parseColor(if (isDarkMode) "#E2E8F0" else "#0E141B")
+        val chipRipple = if (isDarkMode) "#24FFFFFF" else "#140E141B"
+        val dp = resources.displayMetrics.density
         for (p in places) {
             val chip = TextView(this).apply {
                 text = p.label
-                setBackgroundResource(R.drawable.bg_pill_chip)
-                setTextColor(Color.parseColor("#111418"))
+                background = makeRoundedBg(chipBgHex, null, 999f, chipRipple)
+                setTextColor(chipInk)
                 textSize = 12f
-                setPadding(28, 14, 28, 14)
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setPadding((14 * dp).toInt(), (8 * dp).toInt(), (14 * dp).toInt(), (8 * dp).toInt())
                 setOnClickListener {
+                    it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                     etDestination.setText(p.query)
                     OfflineNavEngine.startNavigation(this@MainActivity, p.query)
                 }
@@ -817,7 +1171,7 @@ class MainActivity : Activity() {
         if (missing.isEmpty()) {
             val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
             if (!pm.isIgnoringBatteryOptimizations(packageName)) {
-                AtherBleService.log("Opening Battery settings — set Ather Companion to Unrestricted!")
+                AtherBleService.log("Opening Battery settings — set Pillion to Unrestricted!")
                 startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             } else {
                 AtherBleService.log("All permissions & battery settings ready!")

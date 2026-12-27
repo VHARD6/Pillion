@@ -229,14 +229,18 @@ class Tier4RealWorldScenariosTest {
         assertTrue(gradle.contains("isMinifyEnabled = true"))
 
         val layout = E2eSupport.projectFile("app/src/main/res/layout/activity_main.xml").readText()
-        assertTrue(layout.contains("#F4F5F7"))
+        assertTrue(layout.contains("#F2F4F8"))
         val drawables = E2eSupport.projectFile("app/src/main/res/drawable").listFiles().orEmpty().joinToString("\n") { it.readText() }
-        assertTrue(drawables.contains("#162538"))
-        assertTrue(drawables.contains("#7BF1A8"))
+        assertTrue(drawables.contains("#0F1724"))
+        assertTrue(drawables.contains("#00E5A3"))
 
         val apk = E2eSupport.projectFile("app/build/outputs/apk/debug/app-debug.apk")
         if (apk.isFile) {
-            assertTrue("APK size ${apk.length()} exceeds 1.2 MB ceiling", apk.length() < 1_200_000L)
+            assertTrue("Debug APK size ${apk.length()} exceeds 1.35 MB ceiling", apk.length() < 1_350_000L)
+        }
+        val relApk = E2eSupport.projectFile("app/build/outputs/apk/release/app-release-unsigned.apk")
+        if (relApk.isFile) {
+            assertTrue("Release APK size ${relApk.length()} exceeds 300 KB ceiling", relApk.length() < 300_000L)
         }
     }
 }

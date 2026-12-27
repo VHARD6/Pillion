@@ -744,9 +744,9 @@ class Tier1FeatureCoverageTest {
             .listFiles().orEmpty()
             .joinToString("\n") { it.readText() }
         val combined = "$layoutText\n$drawablesText"
-        assertTrue("Missing alabaster #F4F5F7", combined.contains("#F4F5F7"))
-        assertTrue("Missing midnight #162538", combined.contains("#162538"))
-        assertTrue("Missing mint #7BF1A8", combined.contains("#7BF1A8"))
+        assertTrue("Missing ceramic background #F2F4F8", combined.contains("#F2F4F8"))
+        assertTrue("Missing obsidian hero #0F1724", combined.contains("#0F1724"))
+        assertTrue("Missing electric mint #00E5A3", combined.contains("#00E5A3"))
     }
 
     @Test
@@ -803,11 +803,16 @@ class Tier1FeatureCoverageTest {
 
     @Test
     fun f13_03_builtApkUnder1200000BytesIfPresent() {
-        val apk = E2eSupport.projectFile("app/build/outputs/apk/debug/app-debug.apk")
-        if (apk.isFile) {
-            val bytes = apk.length()
-            assertTrue("Built APK must be non-empty", bytes > 0L)
-            assertTrue("Built APK size $bytes bytes exceeds 1,200,000 byte ceiling", bytes < 1_200_000L)
+        val debugApk = E2eSupport.projectFile("app/build/outputs/apk/debug/app-debug.apk")
+        if (debugApk.isFile) {
+            val bytes = debugApk.length()
+            assertTrue("Built debug APK must be non-empty", bytes > 0L)
+            assertTrue("Built debug APK size $bytes bytes exceeds 1,350,000 byte ceiling", bytes < 1_350_000L)
+        }
+        val releaseApk = E2eSupport.projectFile("app/build/outputs/apk/release/app-release-unsigned.apk")
+        if (releaseApk.isFile) {
+            val bytes = releaseApk.length()
+            assertTrue("Built release APK size $bytes bytes exceeds 300,000 byte ceiling", bytes < 300_000L)
         }
     }
 

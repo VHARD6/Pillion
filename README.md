@@ -77,9 +77,9 @@ These scooters share the **7-inch DeepView™ LCD** and pair through the officia
 1. Go to [**Releases**](https://github.com/VHARD6/Pillion/releases) and download the latest `Pillion-v*.apk`.
 2. Tap the APK to install (allow *Install unknown apps* if prompted).
 
-**Optional APK Checksum (`Pillion-v2.1-lite.apk`):**
+**Optional APK Checksum (`Pillion-v3.1.apk`):**
 ```text
-SHA-256: A07003BDD68AF4710BAFC96ABD8499AB4E2006F7DC8E7523DA0214B5CFBEF78D
+SHA-256: 666EE65A0DA02E566B42E6D513E902B3E59416020640FE5D04C36D13829591C4
 ```
 
 ### 2. Grant Permissions
