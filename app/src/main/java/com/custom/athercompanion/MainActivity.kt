@@ -257,9 +257,23 @@ class MainActivity : Activity() {
                     "Press any button on your scooter handlebar to see its RX code here."
                 }
             }
+            val btnProbe = android.widget.Button(this).apply {
+                text = "Probe Dash Icons (test t values)"
+                isAllCaps = false
+            }
+            val mapperBox = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                addView(tvLive)
+                addView(btnProbe, android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    setMargins(48, 8, 48, 8)
+                })
+            }
             val dialog = android.app.AlertDialog.Builder(this)
                 .setTitle("Handlebar Button Mapper")
-                .setView(tvLive)
+                .setView(mapperBox)
                 .setPositiveButton("Map Last Button") { _, _ ->
                     if (activeCmd < 0) {
                         android.widget.Toast.makeText(this, "No button code captured yet", android.widget.Toast.LENGTH_SHORT).show()
@@ -282,6 +296,10 @@ class MainActivity : Activity() {
                 }
                 .setNegativeButton("Close", null)
                 .create()
+            btnProbe.setOnClickListener {
+                dialog.dismiss()
+                showDashProbeChooser()
+            }
             val listener: (Int) -> Unit = { cmd ->
                 activeCmd = cmd
                 val existing = ButtonMapper.getAction(this@MainActivity, cmd)
@@ -833,5 +851,175 @@ class MainActivity : Activity() {
                 OfflineNavEngine.startNavigation(this, label.ifEmpty { coordText }, lat, lon)
             }
         }
+    }
+
+    private fun showDashProbeChooser() {
+        val svc = AtherBleService.instance
+        if (svc == null || !AtherBleService.isScooterConnected) {
+            android.widget.Toast.makeText(this, "Connect to your scooter first", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val options = arrayOf(
+            "Audio / Call / Voice states (13 steps, ~36s)",
+            "TBT nav icons i=9..25, 3, 2 (20 steps, ~56s)",
+            "Sweep t=10..20 on SVC_A (11 steps, ~31s)",
+            "Sweep t=10..20 on SVC_B (11 steps, ~31s)",
+            "Sweep t=10..20 on SVC_C (11 steps, ~31s)",
+            "Sweep t=10..20 on SVC_D (11 steps, ~31s)",
+            "Sweep t=10..20 on SVC_E (11 steps, ~31s)",
+            "Reset dash to idle"
+        )
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Dash Icon Probe")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> runDashProbeSuite("Audio / Call / Voice", DashIconProbe.audioAndVoiceSuite())
+                    1 -> runDashProbeSuite("TBT Icons", DashIconProbe.tbtIconSuite())
+                    2 -> runDashProbeSuite("Sweep SVC_A (t=10..20)", DashIconProbe.sweepTypeSuite(AtherBleProtocol.SERVICE_A, "SVC_A"))
+                    3 -> runDashProbeSuite("Sweep SVC_B (t=10..20)", DashIconProbe.sweepTypeSuite(AtherBleProtocol.SERVICE_B, "SVC_B", data = """{"state":1}"""))
+                    4 -> runDashProbeSuite("Sweep SVC_C (t=10..20)", DashIconProbe.sweepTypeSuite(AtherBleProtocol.SERVICE_C, "SVC_C", data = """{"f":"TEST","m":"PROBE","isG":false,"ts":${System.currentTimeMillis()}}"""))
+                    5 -> runDashProbeSuite("Sweep SVC_D (t=10..20)", DashIconProbe.sweepTypeSuite(AtherBleProtocol.SERVICE_D, "SVC_D", data = """{"i":10,"d":200,"eta_t":5,"eta_d":1200,"e":0}"""))
+                    6 -> runDashProbeSuite("Sweep SVC_E (t=10..20)", DashIconProbe.sweepTypeSuite(AtherBleProtocol.SERVICE_E, "SVC_E", data = """{"s":1,"c":null,"p":null,"id":"pillion-1","st":null}"""))
+                    7 -> {
+                        resetDashAfterProbe()
+                        android.widget.Toast.makeText(this, "Sent idle reset packets", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun runDashProbeSuite(title: String, steps: List<DashIconProbe.ProbeStep>) {
+        if (steps.isEmpty()) return
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val hits = ArrayList<String>()
+        var index = -1
+        var stopped = false
+        var lastAckStatus = "waiting..."
+        var ackOkCount = 0
+        var ackFailCount = 0
+
+        val tvStatus = android.widget.TextView(this).apply {
+            textSize = 13f
+            setPadding(48, 28, 48, 16)
+            text = "Starting ${steps.size} verified probes (1 every 2.8s)..."
+        }
+        val dlg = android.app.AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(tvStatus)
+            .setPositiveButton("Mark HIT", null)
+            .setNeutralButton("Copy Hits", null)
+            .setNegativeButton("Stop & Reset", null)
+            .create()
+
+        var tickRunnable: Runnable? = null
+
+        fun updateText(extra: String = "") {
+            val svc = AtherBleService.instance
+            val stepText = if (index in steps.indices) {
+                val st = steps[index]
+                val cccd = if (svc?.isServiceSubscribed(st.serviceUuid) == true) "YES" else "NO (unseen)"
+                "Step ${index + 1}/${steps.size}\n${st.summary()}\nCCCD: $cccd  |  ACK: $lastAckStatus"
+            } else {
+                "Finished ${steps.size}/${steps.size} steps."
+            }
+            val totals = "\nACKs: $ackOkCount ok, $ackFailCount failed"
+            val hitText = if (hits.isEmpty()) "\n\nHits: none yet" else "\n\nHits (${hits.size}):\n${hits.joinToString("\n") { "• $it" }}"
+            tvStatus.text = stepText + totals + (if (extra.isNotEmpty()) "\n\n$extra" else "") + hitText
+        }
+
+        val ackListener: (java.util.UUID, Int) -> Unit = { svcUuid, status ->
+            if (!stopped && index in steps.indices && steps[index].serviceUuid == svcUuid) {
+                if (status == android.bluetooth.BluetoothGatt.GATT_SUCCESS) {
+                    ackOkCount++
+                    lastAckStatus = "OK ✓"
+                } else {
+                    ackFailCount++
+                    lastAckStatus = "FAIL (status=$status)"
+                }
+                updateText("Watch dash… next in ~2.8s")
+            }
+        }
+
+        fun sendNext() {
+            if (stopped) return
+            index++
+            if (index >= steps.size) {
+                stopped = true
+                AtherBleService.isProbeActive = false
+                if (AtherBleService.onTxAck == ackListener) AtherBleService.onTxAck = null
+                resetDashAfterProbe()
+                updateText("Done — reset packets sent.")
+                AtherBleService.log("Probe complete ($title): $ackOkCount ok, $ackFailCount fail, ${hits.size} hit(s)")
+                return
+            }
+            val step = steps[index]
+            lastAckStatus = "waiting..."
+            val svc = AtherBleService.instance
+            val sent = svc?.enqueueOnService(step.serviceUuid, step.t, step.data) == true
+            if (!sent) {
+                stopped = true
+                AtherBleService.isProbeActive = false
+                if (AtherBleService.onTxAck == ackListener) AtherBleService.onTxAck = null
+                updateText("Stopped — scooter disconnected or asleep.")
+                return
+            }
+            val cccdNote = if (svc.isServiceSubscribed(step.serviceUuid)) "CCCD=Y" else "CCCD=N"
+            AtherBleService.log("PROBE ${index + 1}/${steps.size}: t=${step.t} [${step.serviceTag} $cccdNote] ${step.label}")
+            updateText("Watch dash… awaiting BLE ACK")
+            tickRunnable?.let { handler.postDelayed(it, DashIconProbe.DEFAULT_INTERVAL_MS) }
+        }
+
+        tickRunnable = Runnable { sendNext() }
+
+        dlg.setOnShowListener {
+            AtherBleService.isProbeActive = true
+            AtherBleService.onTxAck = ackListener
+            dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (index in steps.indices) {
+                    val mark = "t=${steps[index].t} [${steps[index].serviceTag}] ${steps[index].label} ($lastAckStatus)"
+                    if (!hits.contains(mark)) {
+                        hits.add(mark)
+                        AtherBleService.log("PROBE HIT: $mark data=${steps[index].data}")
+                    }
+                    updateText("Marked as HIT!")
+                }
+            }
+            dlg.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val report = if (hits.isNotEmpty()) {
+                    "Suite: $title (ACKs: $ackOkCount ok, $ackFailCount fail)\n" + hits.joinToString("\n")
+                } else {
+                    "Suite: $title (ACKs: $ackOkCount ok, $ackFailCount fail) — 0 hits"
+                }
+                val clip = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clip.setPrimaryClip(android.content.ClipData.newPlainText("Pillion Probe Report", report))
+                android.widget.Toast.makeText(this, "Copied probe report", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            dlg.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
+                stopped = true
+                tickRunnable?.let { handler.removeCallbacks(it) }
+                AtherBleService.isProbeActive = false
+                if (AtherBleService.onTxAck == ackListener) AtherBleService.onTxAck = null
+                resetDashAfterProbe()
+                dlg.dismiss()
+            }
+        }
+        dlg.setOnDismissListener {
+            stopped = true
+            tickRunnable?.let { handler.removeCallbacks(it) }
+            AtherBleService.isProbeActive = false
+            if (AtherBleService.onTxAck == ackListener) AtherBleService.onTxAck = null
+        }
+        dlg.show()
+        sendNext()
+    }
+
+    private fun resetDashAfterProbe() {
+        val svc = AtherBleService.instance ?: return
+        DashIconProbe.resetSteps().forEach { step ->
+            svc.enqueueOnService(step.serviceUuid, step.t, step.data)
+        }
+        AtherNotificationListener.syncCurrentMedia()
     }
 }

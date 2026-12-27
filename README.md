@@ -46,16 +46,28 @@ Because this is a sideloaded APK that requests sensitive permissions, here is ex
 ---
 
 ## Tested On
-- **Scooter:** Ather Rizta S (DeepView LCD). *(Ather 450S also uses DeepView, so it may work, but it has **not** been tested yet.)*
+- **Scooter:** Ather Rizta S (DeepView LCD).
 - **Android:** Requires Android 8.0+ (`minSdk = 26`, `targetSdk = 35`), designed for low-RAM (2–3 GB) phones.
+
+---
+
+## Experimental / Untested Variants
+These scooters share the **7-inch DeepView™ LCD** and pair through the official Ather app, so Pillion is expected to work with similar BLE behavior, **but they have not been verified on hardware yet**:
+- **Ather Konarc S125 (EL platform):**
+  - **Bluetooth pairing, calls & music controls** use the same DeepView/Ather app stack and have experimental name detection (`"Konarc"`) built in.
+  - **Turn-by-turn navigation** requires **AtherStack™ Pro** (Pro Pack) on the scooter.
+  - Newer EL-platform firmware may use slightly different handlebar button RX codes or TBT icon IDs — use **Handlebar Button Mapper** (and **Probe Dash Icons → TBT Icons**) if any button or arrow doesn't match.
+- **Ather 450S (DeepView LCD):** Shares the same DeepView display class; untested.
+
+*If you test Pillion on a Konarc S125 or 450S, please open an issue with your phone model, Android version, whether pairing succeeded, and what worked (plus any Debug log lines if something didn't).*
 
 ---
 
 ## Known Issues
 - **No live traffic on OSRM:** Without an optional TomTom API key, routing uses public OSRM servers (best-effort, no live traffic or roadblocks).
-- **Mute/Unmute & some handlebar codes:** Depending on scooter firmware, the dash `MUTE/UNMUTE` buttons may send different RX bytes not yet mapped.
+- **Mute/Unmute & some handlebar codes:** Depending on scooter firmware, the dash `MUTE/UNMUTE` buttons may send different RX bytes not yet mapped (or be firmware-controlled).
 - **Bluetooth auto-reconnect quirks:** Some Android devices may occasionally need **Force re-pair** if Android's Bluetooth cache gets stuck.
-- **450S untested:** Confirmed on Rizta S only.
+- **Konarc S125 & 450S untested:** Confirmed on Rizta S only (see Experimental above).
 
 ---
 

@@ -57,7 +57,7 @@ class Tier3CrossFeatureTest {
         val dist = AtherBleProtocol.parseDistanceMeters("470 m")
         val rounded = DashFormatter.roundAtherDistance(dist)
 
-        assertEquals(18, icon)
+        assertEquals(12, icon)
         assertEquals(3, exit)
         assertEquals(450, rounded)
         assertEquals(AtherBleProtocol.SERVICE_D, AtherBleProtocol.serviceForType(6))

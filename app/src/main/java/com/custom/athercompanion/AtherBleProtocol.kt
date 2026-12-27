@@ -482,23 +482,32 @@ object AtherBleProtocol {
     ): Any = buildWhatsappDataJson(sender, message, packageName)
 
     /**
-     * Maps Google Maps navigation notification text to Ather maneuver icon IDs.
+     * Maps Google Maps navigation notification text to verified Rizta DeepView icon IDs.
      */
     fun mapManeuverFromText(text: String): Pair<Int, Int> {
         val lower = text.lowercase()
         val exitMatch = Regex("""exit\s*(\d+)""").find(lower)
         val exitNum = exitMatch?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(1, 7) ?: 0
         val icon = when {
-            "arrive" in lower || "destination" in lower || "reached" in lower -> 17
-            "u-turn" in lower || "uturn" in lower || "make a u" in lower -> 9
-            "roundabout" in lower || "rotary" in lower || exitNum > 0 -> 18
-            "sharp left" in lower -> 23
-            "sharp right" in lower -> 24
-            "slight left" in lower || "keep left" in lower || "bear left" in lower -> 19
-            "slight right" in lower || "keep right" in lower || "bear right" in lower -> 20
+            "arrive" in lower || "destination" in lower || "reached" in lower -> 2
+            "u-turn" in lower || "uturn" in lower || "make a u" in lower -> 15
+            "roundabout" in lower || "rotary" in lower || exitNum > 0 -> when {
+                "left" in lower -> 13
+                "right" in lower -> 14
+                else -> 12
+            }
+            "fork left" in lower -> 21
+            "fork right" in lower -> 22
+            "exit left" in lower || "ramp left" in lower -> 23
+            "exit right" in lower || "ramp right" in lower -> 24
+            "merge" in lower -> 25
+            "sharp left" in lower -> 19
+            "sharp right" in lower -> 20
+            "slight left" in lower || "keep left" in lower || "bear left" in lower -> 17
+            "slight right" in lower || "keep right" in lower || "bear right" in lower -> 18
             "left" in lower -> 10
             "right" in lower -> 11
-            else -> 15 // straight / continue
+            else -> 9 // straight / continue
         }
         return icon to exitNum
     }

@@ -148,10 +148,10 @@ class Tier4RealWorldScenariosTest {
         }
         assertEquals(
             listOf(
-                Triple(1800, 24, 0),
-                Triple(600, 18, 2),
+                Triple(1800, 20, 0),
+                Triple(600, 12, 2),
                 Triple(150, 10, 0),
-                Triple(10, 17, 0)
+                Triple(10, 2, 0)
             ),
             rounded
         )

@@ -65,9 +65,14 @@ object OfflineNavEngine {
         private set
 
     private val stateLock = Any()
-    private val routeTracker = RouteTracker(offRouteThresholdMeters = 40.0)
+    private val routeTracker = RouteTracker(offRouteThresholdMeters = 45.0)
     private var steps: List<NavStep> = emptyList()
     private var routePolyline: List<LatLon> = emptyList()
+    private var stepPoints: List<LatLon> = emptyList()
+    private var stepIcons: IntArray = IntArray(0)
+    private var routeCumArc: DoubleArray = DoubleArray(0)
+    private var stepArcMeters: DoubleArray = DoubleArray(0)
+    private var maxRiderArcMeters = 0.0
     private var stepIdx = 0
     private var routeGeneration = 0L
     private var isRerouting = false
@@ -80,8 +85,6 @@ object OfflineNavEngine {
     private var lastBannerOverride: String? = null
     private var rideStartedAtMs = 0L
     private var rideTotalDistM = 0
-    private var lastTrackedStepIdx = -1
-    private var minDistToTurnForStep = Int.MAX_VALUE
     private var lastSentAt = 0L
     private var lastSentTbtKey = ""
     @Volatile
@@ -90,6 +93,17 @@ object OfflineNavEngine {
     @Volatile
     private var lastSentLocation: Location? = null
     private val mainHandler by lazy { android.os.Handler(Looper.getMainLooper()) }
+
+    private fun installRouteLocked(route: OsrmRouteResult) {
+        steps = route.steps
+        routePolyline = route.polyline
+        stepPoints = route.steps.map { LatLon(it.lat, it.lon) }
+        stepIcons = IntArray(route.steps.size) { route.steps[it].icon }
+        routeCumArc = RouteProgressMath.buildCumulativeArcMeters(route.polyline)
+        stepArcMeters = RouteProgressMath.mapStepArcMeters(stepPoints, route.polyline, routeCumArc)
+        maxRiderArcMeters = 0.0
+        stepIdx = 0
+    }
 
     private fun notifyUi() {
         mainHandler.post { AtherBleService.onStateChanged?.invoke() }
@@ -112,14 +126,18 @@ object OfflineNavEngine {
         routeGeneration++
         steps = emptyList()
         routePolyline = emptyList()
+        stepPoints = emptyList()
+        stepIcons = IntArray(0)
+        routeCumArc = DoubleArray(0)
+        stepArcMeters = DoubleArray(0)
+        maxRiderArcMeters = 0.0
         stepIdx = 0
         isRerouting = false
         activeDestLat = null
         activeDestLon = null
         activeDestLabel = ""
         lastSentAt = 0L
-        lastTrackedStepIdx = -1
-        minDistToTurnForStep = Int.MAX_VALUE
+        lastSentTbtKey = ""
         lastBannerOverride = null
         isNavBannerOverrideActive = false
         routeTracker.reset()
@@ -341,11 +359,10 @@ object OfflineNavEngine {
             activeDestLat = destLat
             activeDestLon = destLon
             activeDestLabel = destLabel
-            steps = route.steps
-            routePolyline = route.polyline
-            stepIdx = 0
+            installRouteLocked(route)
             isRerouting = false
             lastSentAt = 0L
+            lastSentTbtKey = ""
             rideStartedAtMs = System.currentTimeMillis()
             lastTrafficRefreshAtMs = rideStartedAtMs
             rideTotalDistM = route.steps.sumOf { it.distanceMeters }
@@ -457,7 +474,6 @@ object OfflineNavEngine {
     private var lastGpsFixAtMs = 0L
 
     private fun updateProgress(loc: Location) {
-        lastSentLocation = loc
         val now = System.currentTimeMillis()
         if (loc.provider == LocationManager.GPS_PROVIDER) {
             lastGpsFixAtMs = now
@@ -466,63 +482,63 @@ object OfflineNavEngine {
             return
         }
         val accOk = !loc.hasAccuracy() || loc.accuracy <= 40f
+        if (accOk) {
+            lastSentLocation = loc
+        }
 
         val gen: Long
         val snapshotSteps: List<NavStep>
         val snapshotPolyline: List<LatLon>
-        val currentIdx: Int
+        val snap: RouteProgressMath.ProgressSnapshot
+        val movingBackward: Boolean
         synchronized(stateLock) {
             if (!isNavigating || steps.isEmpty()) return
-            var idx = stepIdx
-            if (accOk) {
-                val r1 = FloatArray(1)
-                val r2 = FloatArray(1)
-                while (idx < steps.size - 1) {
-                    val nextStep = steps[idx + 1]
-                    Location.distanceBetween(loc.latitude, loc.longitude, nextStep.lat, nextStep.lon, r1)
-                    if (r1[0] < 35f) {
-                        idx++
-                        continue
-                    }
-                    if (idx + 2 < steps.size && r1[0] < 90f) {
-                        val afterStep = steps[idx + 2]
-                        Location.distanceBetween(loc.latitude, loc.longitude, afterStep.lat, afterStep.lon, r2)
-                        if (r2[0] < r1[0]) {
-                            idx++
-                            continue
-                        }
-                    }
-                    break
+            snap = RouteProgressMath.computeProgress(
+                lat = loc.latitude,
+                lon = loc.longitude,
+                stepPoints = stepPoints,
+                stepIcons = stepIcons,
+                polyline = routePolyline,
+                cumArc = routeCumArc,
+                stepArcMeters = stepArcMeters,
+                currentStepIdx = stepIdx,
+                accOk = accOk
+            )
+            stepIdx = snap.stepIdx
+            if (accOk && snap.crossTrackMeters <= 45.0) {
+                if (snap.riderArcMeters > maxRiderArcMeters) {
+                    maxRiderArcMeters = snap.riderArcMeters
                 }
+                movingBackward = snap.riderArcMeters + 50.0 < maxRiderArcMeters
+            } else {
+                movingBackward = false
             }
-            stepIdx = idx
-            currentIdx = idx
             gen = routeGeneration
             snapshotSteps = steps
             snapshotPolyline = routePolyline
         }
 
-        val current = snapshotSteps[currentIdx]
-        val next = snapshotSteps.getOrNull(currentIdx + 1) ?: current
-        val result = FloatArray(1)
-        Location.distanceBetween(loc.latitude, loc.longitude, next.lat, next.lon, result)
-        val distToTurn = result[0].toInt().coerceAtLeast(0)
+        val current = snapshotSteps[snap.stepIdx]
+        val next = snapshotSteps[snap.nextStepIdx]
+        val distToTurn = snap.distToTurnMeters
         val roundedDistToTurn = DashFormatter.roundAtherDistance(distToTurn)
+        val remDist = snap.remainingMeters
 
-        var remDist = distToTurn
         var remSec = if (current.distanceMeters > 0) {
             current.durationSec * (distToTurn.toDouble() / current.distanceMeters.toDouble()).coerceIn(0.0, 1.0)
         } else {
             current.durationSec
         }
-        for (i in (currentIdx + 1) until snapshotSteps.size) {
-            remDist += snapshotSteps[i].distanceMeters
+        for (i in snap.nextStepIdx until snapshotSteps.size) {
             remSec += snapshotSteps[i].durationSec
         }
-        val effectiveSec = if (usingLiveTraffic) remSec else maxOf(remSec * 1.65, remDist / 7.5)
+        val effectiveSec = when {
+            usingLiveTraffic && remSec > 0.0 -> remSec
+            else -> maxOf(remSec * 1.65, remDist / 7.5)
+        }
         val etaMin = ceil(effectiveSec / 60.0).toInt().coerceAtLeast(1)
 
-        if (currentIdx == snapshotSteps.size - 1 && distToTurn < 35) {
+        if (snap.isArrived) {
             AtherBleService.log("Nav: Arrived at destination!")
             val svc = AtherBleService.instance
             if (svc != null && AtherBleService.isScooterConnected) {
@@ -547,13 +563,6 @@ object OfflineNavEngine {
         val reroutingActive: Boolean
         synchronized(stateLock) {
             if (!isNavigating || gen != routeGeneration) return
-            if (currentIdx != lastTrackedStepIdx) {
-                lastTrackedStepIdx = currentIdx
-                minDistToTurnForStep = distToTurn
-            } else if (accOk && distToTurn < minDistToTurnForStep) {
-                minDistToTurnForStep = distToTurn
-            }
-            val movingAwayFromTurn = accOk && distToTurn > minDistToTurnForStep + 35
             val accuracy = if (loc.hasAccuracy()) loc.accuracy else null
             val decision = routeTracker.evaluateLocation(
                 lat = loc.latitude,
@@ -565,7 +574,7 @@ object OfflineNavEngine {
             )
             val dLat = activeDestLat
             val dLon = activeDestLon
-            if ((decision == RerouteDecision.TRIGGER_REROUTE || movingAwayFromTurn) && dLat != null && dLon != null && !isRerouting) {
+            if ((decision == RerouteDecision.TRIGGER_REROUTE || movingBackward) && dLat != null && dLon != null && !isRerouting) {
                 isRerouting = true
                 rerouteTarget = Triple(routeGeneration, dLat, dLon)
                 rerouteLabel = activeDestLabel
@@ -602,7 +611,8 @@ object OfflineNavEngine {
         currentSummary = "ETA ${etaMin}m • ${String.format(Locale.US, "%.1f", remDist / 1000f)} km left"
         notifyUi()
 
-        val tbtKey = "${next.icon}|$roundedDistToTurn|$etaMin|${DashFormatter.roundAtherDistance(remDist)}|${next.exit}"
+        val iconToSend = snap.displayIcon
+        val tbtKey = "$iconToSend|$roundedDistToTurn|$etaMin|${DashFormatter.roundAtherDistance(remDist)}|${next.exit}"
         val shouldSendBle = synchronized(stateLock) {
             if (!isNavigating || gen != routeGeneration) {
                 false
@@ -621,8 +631,8 @@ object OfflineNavEngine {
         if (shouldSendBle) {
             val svc = AtherBleService.instance
             if (svc != null && AtherBleService.isScooterConnected) {
-                svc.enqueue(6, AtherBleProtocol.buildTbtData(next.icon, roundedDistToTurn, etaMin, remDist, next.exit))
-                val banner = DashFormatter.formatNavMusicBanner(next.icon, next.exit, roundedDistToTurn, next.instruction)
+                svc.enqueue(6, AtherBleProtocol.buildTbtData(iconToSend, roundedDistToTurn, etaMin, remDist, next.exit))
+                val banner = DashFormatter.formatNavMusicBanner(iconToSend, next.exit, roundedDistToTurn, next.instruction)
                 if (banner != null) {
                     if (banner != lastBannerOverride) {
                         lastBannerOverride = banner
@@ -664,19 +674,16 @@ object OfflineNavEngine {
                         AtherBleService.log("Nav: Reroute returned empty steps, keeping current route")
                         return@thread
                     }
-                    steps = route.steps
-                    routePolyline = route.polyline
-                    stepIdx = 0
-                    lastTrackedStepIdx = -1
-                    minDistToTurnForStep = Int.MAX_VALUE
+                    installRouteLocked(route)
                     isRerouting = false
                     lastSentAt = 0L
+                    lastSentTbtKey = ""
                 }
                 AtherBleService.log("Nav: Rerouted (${route.steps.size} steps, ${route.polyline.size} pts)")
                 mainHandler.post {
                     val active = synchronized(stateLock) { isNavigating && gen == routeGeneration }
                     if (active) {
-                        updateProgress(originLoc)
+                        updateProgress(lastSentLocation ?: originLoc)
                     }
                 }
             } catch (e: Exception) {
@@ -707,17 +714,13 @@ object OfflineNavEngine {
                 ?: return@thread
             synchronized(stateLock) {
                 if (!isNavigating || gen != routeGeneration || isRerouting) return@thread
-                steps = route.steps
-                routePolyline = route.polyline
-                stepIdx = 0
-                lastTrackedStepIdx = -1
-                minDistToTurnForStep = Int.MAX_VALUE
+                installRouteLocked(route)
                 lastSentTbtKey = ""
             }
             AtherBleService.log("Nav: TomTom live traffic & ETA refreshed")
             mainHandler.post {
                 val active = synchronized(stateLock) { isNavigating && gen == routeGeneration }
-                if (active) updateProgress(originLoc)
+                if (active) updateProgress(lastSentLocation ?: originLoc)
             }
         }
     }
@@ -888,6 +891,10 @@ object OfflineNavEngine {
                 }
             }
 
+            val summary = route0.optJSONObject("summary")
+            val totalSummaryLen = summary?.optInt("lengthInMeters", 0) ?: 0
+            val totalSummaryTime = summary?.optInt("travelTimeInSeconds", 0) ?: 0
+
             val instrs = route0.optJSONObject("guidance")?.optJSONArray("instructions") ?: return null
             val outSteps = mutableListOf<NavStep>()
             for (i in 0 until instrs.length()) {
@@ -899,12 +906,17 @@ object OfflineNavEngine {
 
                 val nextIns = if (i + 1 < instrs.length()) instrs.optJSONObject(i + 1) else null
                 val curOffset = ins.optInt("routeOffsetInMeters", 0)
-                val nextOffset = nextIns?.optInt("routeOffsetInMeters", curOffset) ?: curOffset
+                val nextOffset = nextIns?.optInt("routeOffsetInMeters", totalSummaryLen.coerceAtLeast(curOffset)) ?: curOffset
                 val stepDist = (nextOffset - curOffset).coerceAtLeast(0)
 
                 val curTime = ins.optInt("travelTimeInSeconds", 0)
                 val nextTime = nextIns?.optInt("travelTimeInSeconds", curTime) ?: curTime
-                val stepDur = (nextTime - curTime).coerceAtLeast(0).toDouble()
+                val rawDur = (nextTime - curTime).coerceAtLeast(0).toDouble()
+                val stepDur = if (rawDur > 0.0 || totalSummaryLen <= 0 || totalSummaryTime <= 0 || stepDist <= 0) {
+                    rawDur
+                } else {
+                    totalSummaryTime * (stepDist.toDouble() / totalSummaryLen.toDouble())
+                }
 
                 val man = ins.optString("maneuver", "")
                 val exit = ins.optInt("roundaboutExitNumber", 0).coerceIn(0, 7)
@@ -925,15 +937,19 @@ object OfflineNavEngine {
         "ARRIVE", "ARRIVE_LEFT", "ARRIVE_RIGHT" -> 2
         "ROUNDABOUT_LEFT" -> 13
         "ROUNDABOUT_RIGHT" -> 14
-        "ROUNDABOUT_CROSS", "ROUNDABOUT_BACK" -> 12
+        "ROUNDABOUT_CROSS", "ROUNDABOUT_BACK", "EXIT_ROUNDABOUT" -> 12
         "TURN_LEFT" -> 10
         "TURN_RIGHT" -> 11
         "KEEP_LEFT", "BEAR_LEFT" -> 17
         "KEEP_RIGHT", "BEAR_RIGHT" -> 18
         "SHARP_LEFT" -> 19
         "SHARP_RIGHT" -> 20
+        "FORK_LEFT" -> 21
+        "FORK_RIGHT" -> 22
         "MAKE_UTURN" -> 15
-        "TAKE_EXIT", "MOTORWAY_EXIT_LEFT", "MOTORWAY_EXIT_RIGHT" -> 23
+        "TAKE_EXIT", "MOTORWAY_EXIT_LEFT" -> 23
+        "MOTORWAY_EXIT_RIGHT" -> 24
+        "MERGE", "ENTER_MOTORWAY", "ENTER_FREEWAY" -> 25
         else -> 9
     }
 

@@ -82,7 +82,7 @@ class AtherNotificationListener : NotificationListenerService() {
                 }
 
                 val svc = AtherBleService.instance ?: return
-                if (!AtherBleService.isScooterConnected || OfflineNavEngine.isNavBannerOverrideActive) return
+                if (!AtherBleService.isScooterConnected || OfflineNavEngine.isNavBannerOverrideActive || AtherBleService.isProbeActive) return
                 val durationSec = (meta.getLong(MediaMetadata.METADATA_KEY_DURATION) / 1000f).coerceAtLeast(0f)
                 val posSec = ((state?.position ?: 0L) / 1000f).coerceAtLeast(0f)
                 svc.enqueue(2, AtherBleProtocol.buildMediaData(title, artist, isPlaying, durationSec, posSec))

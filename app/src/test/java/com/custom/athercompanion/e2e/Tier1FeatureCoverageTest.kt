@@ -547,10 +547,10 @@ class Tier1FeatureCoverageTest {
     fun f09_01_mapManeuverFromTextRecognizesCoreTurnInstructions() {
         assertEquals(10 to 0, AtherBleProtocol.mapManeuverFromText("Turn left onto MG Road"))
         assertEquals(11 to 0, AtherBleProtocol.mapManeuverFromText("Turn right onto 100ft Rd"))
-        assertEquals(18 to 2, AtherBleProtocol.mapManeuverFromText("At the roundabout, take exit 2"))
-        assertEquals(9 to 0, AtherBleProtocol.mapManeuverFromText("Make a U-turn"))
-        assertEquals(17 to 0, AtherBleProtocol.mapManeuverFromText("Arrive at destination"))
-        assertEquals(15 to 0, AtherBleProtocol.mapManeuverFromText("Continue straight"))
+        assertEquals(12 to 2, AtherBleProtocol.mapManeuverFromText("At the roundabout, take exit 2"))
+        assertEquals(15 to 0, AtherBleProtocol.mapManeuverFromText("Make a U-turn"))
+        assertEquals(2 to 0, AtherBleProtocol.mapManeuverFromText("Arrive at destination"))
+        assertEquals(9 to 0, AtherBleProtocol.mapManeuverFromText("Continue straight"))
     }
 
     @Test

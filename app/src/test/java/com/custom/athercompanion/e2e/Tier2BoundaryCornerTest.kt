@@ -482,17 +482,17 @@ class Tier2BoundaryCornerTest {
 
     @Test
     fun f09_b02_mapManeuverFromTextHandlesEmptyAndClampsExitNum() {
-        assertEquals(15 to 0, AtherBleProtocol.mapManeuverFromText(""))
-        assertEquals(15 to 0, AtherBleProtocol.mapManeuverFromText("Keep going"))
-        assertEquals(18 to 7, AtherBleProtocol.mapManeuverFromText("Roundabout exit 9"))
+        assertEquals(9 to 0, AtherBleProtocol.mapManeuverFromText(""))
+        assertEquals(9 to 0, AtherBleProtocol.mapManeuverFromText("Keep going"))
+        assertEquals(12 to 7, AtherBleProtocol.mapManeuverFromText("Roundabout exit 9"))
     }
 
     @Test
     fun f09_b03_mapManeuverPrioritizesSharpAndSlightBeforeGenericTurns() {
-        assertEquals(23, AtherBleProtocol.mapManeuverFromText("Sharp left onto Bridge").first)
-        assertEquals(19, AtherBleProtocol.mapManeuverFromText("Slight left onto Ramp").first)
-        assertEquals(24, AtherBleProtocol.mapManeuverFromText("Sharp right onto Lane").first)
-        assertEquals(20, AtherBleProtocol.mapManeuverFromText("Bear right toward Exit").first)
+        assertEquals(19, AtherBleProtocol.mapManeuverFromText("Sharp left onto Bridge").first)
+        assertEquals(17, AtherBleProtocol.mapManeuverFromText("Slight left onto Ramp").first)
+        assertEquals(20, AtherBleProtocol.mapManeuverFromText("Sharp right onto Lane").first)
+        assertEquals(18, AtherBleProtocol.mapManeuverFromText("Bear right toward Exit").first)
     }
 
     @Test

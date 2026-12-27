@@ -68,6 +68,10 @@ class AtherBleService : Service() {
         var lastRxCmd: Int = -1
         @Volatile
         var onRxCommand: ((Int) -> Unit)? = null
+        @Volatile
+        var onTxAck: ((UUID, Int) -> Unit)? = null
+        @Volatile
+        var isProbeActive: Boolean = false
 
         var isRunning = false
             private set
@@ -101,10 +105,15 @@ class AtherBleService : Service() {
     @Volatile
     private var scooterAsleep = false
 
-    private data class TxItem(val serviceUuid: UUID, val payload: ByteArray)
+    private data class TxItem(val serviceUuid: UUID, val payload: ByteArray, val replaceable: Boolean = false)
     private val txQueue = ConcurrentLinkedQueue<TxItem>()
+    private val subscribedServices = java.util.concurrent.ConcurrentHashMap.newKeySet<UUID>()
+    @Volatile
+    private var lastTxServiceUuid: UUID? = null
     @Volatile
     private var isSending = false
+
+    fun isServiceSubscribed(serviceUuid: UUID): Boolean = subscribedServices.contains(serviceUuid)
 
     private var pairingKey: String = ""
     private var isPairingMode: Boolean = true
@@ -203,13 +212,18 @@ class AtherBleService : Service() {
             val name = dev.name ?: result.scanRecord?.deviceName ?: ""
             val addr = dev.address ?: return
             if (seenScanAddresses.add(addr)) {
-                val isAther = name.contains("Ather", true) || name.contains("Rizta", true)
-                if (isAther) {
+                if (isKnownScooterName(name)) {
                     log("SCANNER FOUND SCOOTER: '$name' ($addr) RSSI=${result.rssi}")
                 }
             }
         }
     }
+
+    private fun isKnownScooterName(name: String): Boolean =
+        name.contains("Ather", true) ||
+            name.contains("Rizta", true) ||
+            name.contains("450", true) ||
+            name.contains("Konarc", true)
 
     private val gattServerCallback = object : BluetoothGattServerCallback() {
         override fun onServiceAdded(status: Int, service: BluetoothGattService?) {
@@ -262,6 +276,8 @@ class AtherBleService : Service() {
                         connectedDeviceName = "Disconnected"
                         negotiatedMtu = 23
                         txQueue.clear()
+                        subscribedServices.clear()
+                        lastTxServiceUuid = null
                         isSending = false
                         mainHandler.removeCallbacks(handshakeRunnable)
                         mainHandler.removeCallbacks(handshakeRetryRunnable)
@@ -315,11 +331,16 @@ class AtherBleService : Service() {
             if (responseNeeded && device != null) {
                 gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, value)
             }
-            log("CCCD subscribed on svc=${descriptor?.characteristic?.service?.uuid?.toString()?.take(8)}")
+            val svcUuid = descriptor?.characteristic?.service?.uuid
+            val enabled = value == null || value.isEmpty() || (value[0].toInt() and 0x01) != 0
+            if (svcUuid != null) {
+                if (enabled) subscribedServices.add(svcUuid) else subscribedServices.remove(svcUuid)
+            }
+            log("CCCD ${if (enabled) "subscribed" else "unsubscribed"} on svc=${svcUuid?.toString()?.take(8)}")
             if (device != null && connectedDevice == null) {
                 connectedDevice = device
             }
-            if (!isBonding) {
+            if (!isBonding && enabled) {
                 mainHandler.removeCallbacks(handshakeRunnable)
                 mainHandler.postDelayed(handshakeRunnable, 1500)
             }
@@ -349,6 +370,9 @@ class AtherBleService : Service() {
             offset: Int,
             value: ByteArray?
         ) {
+            if (device != null && connectedDevice == null) {
+                connectedDevice = device
+            }
             if (responseNeeded && device != null) {
                 gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, value)
             }
@@ -365,24 +389,52 @@ class AtherBleService : Service() {
         override fun onNotificationSent(device: BluetoothDevice?, status: Int) {
             mainHandler.removeCallbacks(handshakeRetryRunnable)
             mainHandler.removeCallbacks(txTimeoutRunnable)
-            if (status == BluetoothGatt.GATT_SUCCESS && !isScooterConnected) {
-                isScooterConnected = true
-                connectedDeviceName = device?.name ?: device?.address ?: "Ather Scooter"
-                getSharedPreferences("ather_companion", MODE_PRIVATE).edit()
-                    .putLong("last_synced_ms", System.currentTimeMillis())
-                    .putString("last_synced_name", connectedDeviceName)
-                    .apply()
-                log("Handshake ACK! Connected to $connectedDeviceName (MTU=$negotiatedMtu)")
-                updateNotification("Connected to $connectedDeviceName")
-                mainHandler.postDelayed({
-                    if (isScooterConnected) {
-                        AtherNotificationListener.syncCurrentMedia()
-                        OfflineNavEngine.onScooterReconnected()
+            val ackSvc = lastTxServiceUuid
+            if (ackSvc != null) {
+                val ackCb = onTxAck
+                if (ackCb != null) {
+                    Handler(Looper.getMainLooper()).post { ackCb(ackSvc, status) }
+                }
+            }
+            if (status == BluetoothGatt.GATT_SUCCESS) {
+                consecutiveTxFailures = 0
+                if (!isScooterConnected) {
+                    isScooterConnected = true
+                    connectedDeviceName = device?.name ?: device?.address ?: "Ather Scooter"
+                    getSharedPreferences("ather_companion", MODE_PRIVATE).edit()
+                        .putLong("last_synced_ms", System.currentTimeMillis())
+                        .putString("last_synced_name", connectedDeviceName)
+                        .apply()
+                    log("Handshake ACK! Connected to $connectedDeviceName (MTU=$negotiatedMtu)")
+                    updateNotification("Connected to $connectedDeviceName")
+                    mainHandler.postDelayed({
+                        if (isScooterConnected) {
+                            AtherNotificationListener.syncCurrentMedia()
+                            OfflineNavEngine.onScooterReconnected()
+                        }
+                    }, 250)
+                    Handler(Looper.getMainLooper()).post { onStateChanged?.invoke() }
+                }
+            } else {
+                consecutiveTxFailures++
+                log("Notification send status=$status ($consecutiveTxFailures/3)")
+                if (consecutiveTxFailures >= 3 && device != null) {
+                    consecutiveTxFailures = 0
+                    log("Repeated async TX failure — resetting stale GATT link...")
+                    try {
+                        gattServer?.cancelConnection(device)
+                    } catch (_: Exception) {
                     }
-                }, 250)
-                Handler(Looper.getMainLooper()).post { onStateChanged?.invoke() }
-            } else if (status != BluetoothGatt.GATT_SUCCESS) {
-                log("Notification send status=$status")
+                    connectedDevice = null
+                    isScooterConnected = false
+                    subscribedServices.clear()
+                    txQueue.clear()
+                    isSending = false
+                    if (isRunning && !isBonding) {
+                        mainHandler.postDelayed({ startFallbackCycle() }, 800)
+                    }
+                    return
+                }
             }
             isSending = false
             drainQueue()
@@ -486,8 +538,7 @@ class AtherBleService : Service() {
         return try {
             val connected = bluetoothManager.getConnectedDevices(BluetoothProfile.GATT_SERVER)
             val scooter = connected.firstOrNull { dev ->
-                val n = dev.name ?: ""
-                n.contains("Ather", true) || n.contains("Rizta", true) || n.contains("450", true)
+                isKnownScooterName(dev.name ?: "")
             } ?: connected.firstOrNull { it.bondState == BluetoothDevice.BOND_BONDED }
                 ?: return false
 
@@ -537,8 +588,7 @@ class AtherBleService : Service() {
 
         val bondedAther: List<BluetoothDevice> = try {
             adapter.bondedDevices?.filter { dev ->
-                val n = dev.name ?: ""
-                n.contains("Ather", true) || n.contains("Rizta", true) || n.contains("450", true)
+                isKnownScooterName(dev.name ?: "")
             } ?: emptyList()
         } catch (_: Exception) {
             emptyList()
@@ -551,7 +601,7 @@ class AtherBleService : Service() {
                 log("Scooter already bonded — prioritizing Reconnect-AES (+ pairing fallback).")
             }
         } else {
-            log("No bonded Ather/Rizta found in Android BT settings.")
+            log("No bonded Ather/Rizta/Konarc found in Android BT settings.")
         }
 
         isRunning = true
@@ -713,6 +763,8 @@ class AtherBleService : Service() {
         gattServer = null
         connectedDevice = null
         txQueue.clear()
+        subscribedServices.clear()
+        lastTxServiceUuid = null
         isSending = false
         Handler(Looper.getMainLooper()).post { onStateChanged?.invoke() }
     }
@@ -725,14 +777,44 @@ class AtherBleService : Service() {
         if (scooterAsleep && t != 0) return
         val payload = AtherBleProtocol.wrapPayload(t, data)
         val svcUuid = AtherBleProtocol.serviceForType(t)
-        if (t == 2 || t == 6) {
-            txQueue.removeAll { it.serviceUuid == svcUuid }
+        val replaceable = when (t) {
+            2 -> true
+            6 -> {
+                val p = String(payload, Charsets.UTF_8)
+                // Never drop session init/stop (i=0), arrival (i=2), or reroute (i=3)
+                !p.contains(""""i":0""") && !p.contains(""""i":2""") && !p.contains(""""i":3""")
+            }
+            else -> false
         }
-        while (txQueue.size >= 8) {
-            txQueue.poll()
+        if (replaceable) {
+            txQueue.removeAll { it.serviceUuid == svcUuid && it.replaceable }
         }
-        txQueue.offer(TxItem(svcUuid, payload))
+        while (txQueue.size >= 12) {
+            val drop = txQueue.firstOrNull { it.replaceable } ?: txQueue.peek()
+            if (drop != null) txQueue.remove(drop) else break
+        }
+        txQueue.offer(TxItem(svcUuid, payload, replaceable = replaceable))
         drainQueue()
+    }
+
+    /** Sends a single diagnostic packet on an explicit GATT service UUID using the standard queue. */
+    fun enqueueOnService(serviceUuid: UUID, t: Int, data: Any): Boolean {
+        if (connectedDevice == null) {
+            log("Probe skipped (t=$t): no scooter connected")
+            return false
+        }
+        if (scooterAsleep) {
+            log("Probe skipped (t=$t): scooter asleep")
+            return false
+        }
+        val payload = AtherBleProtocol.wrapPayload(t, data)
+        while (txQueue.size >= 12) {
+            val drop = txQueue.firstOrNull { it.replaceable } ?: txQueue.peek()
+            if (drop != null) txQueue.remove(drop) else break
+        }
+        txQueue.offer(TxItem(serviceUuid, payload, replaceable = false))
+        drainQueue()
+        return true
     }
 
     @Volatile
@@ -743,10 +825,19 @@ class AtherBleService : Service() {
         if (isSending) return
         val item = txQueue.poll() ?: return
         val device = connectedDevice ?: return
-        val service = gattServer?.getService(item.serviceUuid) ?: return
-        val ch = service.getCharacteristic(AtherBleProtocol.CHAR_TX) ?: return
+        val service = gattServer?.getService(item.serviceUuid) ?: run {
+            log("TX dropped: GATT service ${item.serviceUuid.toString().take(8)} missing")
+            onTxAck?.let { cb -> Handler(Looper.getMainLooper()).post { cb(item.serviceUuid, -2) } }
+            return
+        }
+        val ch = service.getCharacteristic(AtherBleProtocol.CHAR_TX) ?: run {
+            log("TX dropped: CHAR_TX missing on ${item.serviceUuid.toString().take(8)}")
+            onTxAck?.let { cb -> Handler(Looper.getMainLooper()).post { cb(item.serviceUuid, -3) } }
+            return
+        }
 
         isSending = true
+        lastTxServiceUuid = item.serviceUuid
         val ok = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 gattServer?.notifyCharacteristicChanged(device, ch, false, item.payload) == BluetoothGatt.GATT_SUCCESS
@@ -764,6 +855,7 @@ class AtherBleService : Service() {
             consecutiveTxFailures++
             log("notifyCharacteristicChanged failed ($consecutiveTxFailures/3) for svc=${item.serviceUuid.toString().take(8)}")
             isSending = false
+            onTxAck?.let { cb -> Handler(Looper.getMainLooper()).post { cb(item.serviceUuid, -1) } }
             if (consecutiveTxFailures >= 3) {
                 consecutiveTxFailures = 0
                 log("Stale GATT link detected — poking & resetting connection...")
@@ -773,6 +865,7 @@ class AtherBleService : Service() {
                 }
                 connectedDevice = null
                 isScooterConnected = false
+                subscribedServices.clear()
                 txQueue.clear()
                 if (isRunning && !isBonding) {
                     mainHandler.postDelayed({ startFallbackCycle() }, 800)
