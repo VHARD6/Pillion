@@ -82,12 +82,15 @@ class AtherBleService : Service() {
         var activeAdvertiseLabel: String = ""
             private set
 
+        private val uiHandler = Handler(Looper.getMainLooper())
+        private val logTimeFormat = ThreadLocal.withInitial { SimpleDateFormat("HH:mm:ss", Locale.US) }
+
         fun log(msg: String) {
             android.util.Log.d("AtherCompanion", msg)
-            val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+            val ts = logTimeFormat.get()?.format(Date()) ?: "00:00:00"
             logs.add("[$ts] $msg")
             if (logs.size > 60) logs.removeAt(0)
-            Handler(Looper.getMainLooper()).post { onStateChanged?.invoke() }
+            uiHandler.post { onStateChanged?.invoke() }
         }
     }
 
@@ -291,7 +294,7 @@ class AtherBleService : Service() {
                                 }
                             }, 1200)
                         }
-                        Handler(Looper.getMainLooper()).post { onStateChanged?.invoke() }
+                        mainHandler.post { onStateChanged?.invoke() }
                     }
                 }
             }
@@ -393,7 +396,7 @@ class AtherBleService : Service() {
             if (ackSvc != null) {
                 val ackCb = onTxAck
                 if (ackCb != null) {
-                    Handler(Looper.getMainLooper()).post { ackCb(ackSvc, status) }
+                    mainHandler.post { ackCb(ackSvc, status) }
                 }
             }
             if (status == BluetoothGatt.GATT_SUCCESS) {
@@ -413,7 +416,7 @@ class AtherBleService : Service() {
                             OfflineNavEngine.onScooterReconnected()
                         }
                     }, 250)
-                    Handler(Looper.getMainLooper()).post { onStateChanged?.invoke() }
+                    mainHandler.post { onStateChanged?.invoke() }
                 }
             } else {
                 consecutiveTxFailures++
@@ -507,17 +510,25 @@ class AtherBleService : Service() {
         registerReceiver(bondReceiver, filter)
     }
 
+    private var searchStartedAtMs = 0L
+    private val stopScanRunnable = Runnable { stopPassiveScan() }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val prefs = getSharedPreferences("ather_companion", MODE_PRIVATE)
         when (intent?.action) {
             ACTION_STOP -> {
                 prefs.edit().putBoolean("service_active", false).apply()
+                OfflineNavEngine.stopNavigation()
                 stopBle()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
             }
             else -> {
+                if (intent == null && !prefs.getBoolean("service_active", false)) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 pairingKey = intent?.getStringExtra(EXTRA_KEY)?.takeIf { it.isNotBlank() }
                     ?: prefs.getString("key", "")?.trim().orEmpty()
                 isPairingMode = if (intent?.hasExtra(EXTRA_PAIRING_MODE) == true) {
@@ -526,6 +537,7 @@ class AtherBleService : Service() {
                     prefs.getBoolean("pairing_mode", false)
                 }
                 autoFallback = intent?.getBooleanExtra(EXTRA_AUTO_FALLBACK, true) ?: true
+                searchStartedAtMs = System.currentTimeMillis()
                 prefs.edit().putBoolean("service_active", true).apply()
                 startForeground(NOTIF_ID, buildNotification("Starting BLE bridge..."))
                 startBle()
@@ -569,6 +581,7 @@ class AtherBleService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
         try {
             unregisterReceiver(bondReceiver)
         } catch (_: Exception) {
@@ -614,7 +627,7 @@ class AtherBleService : Service() {
         }
         addNextService()
         updateNotification("Waiting for scooter...")
-        Handler(Looper.getMainLooper()).post { onStateChanged?.invoke() }
+        mainHandler.post { onStateChanged?.invoke() }
     }
 
     private fun addNextService() {
@@ -694,11 +707,19 @@ class AtherBleService : Service() {
         val phoneName = adapter.name ?: ""
         val includeName = (phoneName.toByteArray().size + candidate.token.toByteArray().size) < 19
 
+        val elapsedMs = System.currentTimeMillis() - searchStartedAtMs
+        val deepIdle = elapsedMs >= 60_000L
         val settings = AdvertiseSettings.Builder()
-            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+            .setAdvertiseMode(
+                if (deepIdle) AdvertiseSettings.ADVERTISE_MODE_LOW_POWER
+                else AdvertiseSettings.ADVERTISE_MODE_BALANCED
+            )
             .setConnectable(true)
             .setTimeout(candidate.timeoutMs)
-            .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
+            .setTxPowerLevel(
+                if (deepIdle) AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM
+                else AdvertiseSettings.ADVERTISE_TX_POWER_HIGH
+            )
             .build()
 
         val data = AdvertiseData.Builder()
@@ -707,14 +728,18 @@ class AtherBleService : Service() {
             .addServiceData(AtherBleProtocol.ADV_SERVICE_DATA_UUID, candidate.token.toByteArray(Charsets.UTF_8))
             .build()
 
-        log("Trying ${candidate.label} -> 0xFFA0='${candidate.token}' (includeName=$includeName)")
-        advertiser?.startAdvertising(settings, data, advertiseCallback)
+        log("Trying ${candidate.label} -> 0xFFA0='${candidate.token}' (power=${if (deepIdle) "LOW" else "BAL"})")
+        try {
+            advertiser?.startAdvertising(settings, data, advertiseCallback)
+        } catch (e: Exception) {
+            log("Advertise start error: ${e.javaClass.simpleName}: ${e.message}")
+        }
 
         mainHandler.removeCallbacks(cycleRunnable)
         if (autoFallback && advCandidates.size > 1) {
-            mainHandler.postDelayed(cycleRunnable, 10_000)
+            mainHandler.postDelayed(cycleRunnable, if (deepIdle) 25_000L else 12_000L)
         }
-        Handler(Looper.getMainLooper()).post { onStateChanged?.invoke() }
+        mainHandler.post { onStateChanged?.invoke() }
     }
 
     private fun startPassiveScan() {
@@ -723,17 +748,19 @@ class AtherBleService : Service() {
         seenScanAddresses.clear()
         try {
             val settings = ScanSettings.Builder()
-                .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
                 .build()
             scanner?.startScan(null, settings, scanCallback)
-            log("BLE Scanner active (watching for nearby Ather/Rizta beacons)")
-            mainHandler.postDelayed({ stopPassiveScan() }, 25_000)
+            log("BLE Scanner active (low-power, 20s window)")
+            mainHandler.removeCallbacks(stopScanRunnable)
+            mainHandler.postDelayed(stopScanRunnable, 20_000L)
         } catch (e: Exception) {
             log("Scanner start error: ${e.message}")
         }
     }
 
     private fun stopPassiveScan() {
+        mainHandler.removeCallbacks(stopScanRunnable)
         try {
             scanner?.stopScan(scanCallback)
         } catch (_: Exception) {
@@ -750,6 +777,7 @@ class AtherBleService : Service() {
         mainHandler.removeCallbacks(handshakeRetryRunnable)
         mainHandler.removeCallbacks(cycleRunnable)
         mainHandler.removeCallbacks(txTimeoutRunnable)
+        mainHandler.removeCallbacks(stopScanRunnable)
         stopPassiveScan()
         try {
             advertiser?.stopAdvertising(advertiseCallback)
@@ -766,7 +794,7 @@ class AtherBleService : Service() {
         subscribedServices.clear()
         lastTxServiceUuid = null
         isSending = false
-        Handler(Looper.getMainLooper()).post { onStateChanged?.invoke() }
+        mainHandler.post { onStateChanged?.invoke() }
     }
 
     fun enqueue(t: Int, data: Any) {
@@ -827,12 +855,12 @@ class AtherBleService : Service() {
         val device = connectedDevice ?: return
         val service = gattServer?.getService(item.serviceUuid) ?: run {
             log("TX dropped: GATT service ${item.serviceUuid.toString().take(8)} missing")
-            onTxAck?.let { cb -> Handler(Looper.getMainLooper()).post { cb(item.serviceUuid, -2) } }
+            onTxAck?.let { cb -> mainHandler.post { cb(item.serviceUuid, -2) } }
             return
         }
         val ch = service.getCharacteristic(AtherBleProtocol.CHAR_TX) ?: run {
             log("TX dropped: CHAR_TX missing on ${item.serviceUuid.toString().take(8)}")
-            onTxAck?.let { cb -> Handler(Looper.getMainLooper()).post { cb(item.serviceUuid, -3) } }
+            onTxAck?.let { cb -> mainHandler.post { cb(item.serviceUuid, -3) } }
             return
         }
 
@@ -855,7 +883,7 @@ class AtherBleService : Service() {
             consecutiveTxFailures++
             log("notifyCharacteristicChanged failed ($consecutiveTxFailures/3) for svc=${item.serviceUuid.toString().take(8)}")
             isSending = false
-            onTxAck?.let { cb -> Handler(Looper.getMainLooper()).post { cb(item.serviceUuid, -1) } }
+            onTxAck?.let { cb -> mainHandler.post { cb(item.serviceUuid, -1) } }
             if (consecutiveTxFailures >= 3) {
                 consecutiveTxFailures = 0
                 log("Stale GATT link detected — poking & resetting connection...")
@@ -880,7 +908,7 @@ class AtherBleService : Service() {
 
     private fun handleScooterCommand(cmd: Int) {
         lastRxCmd = cmd
-        Handler(Looper.getMainLooper()).post { onRxCommand?.invoke(cmd) }
+        mainHandler.post { onRxCommand?.invoke(cmd) }
         log("RX Joystick/Scooter cmd=$cmd")
         val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val telecom = getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
@@ -1015,7 +1043,7 @@ class AtherBleService : Service() {
                 isScooterConnected = true
                 AtherNotificationListener.syncCurrentMedia()
                 OfflineNavEngine.onScooterReconnected()
-                Handler(Looper.getMainLooper()).post { onStateChanged?.invoke() }
+                mainHandler.post { onStateChanged?.invoke() }
             }
             18 -> {
                 log("Scooter sleep/standby (18)")
@@ -1069,19 +1097,42 @@ class AtherBleService : Service() {
     }
 
     private fun buildNotification(text: String): Notification {
-        val pi = PendingIntent.getActivity(
+        val openIntent = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
+        val stopIntent = Intent(this, AtherBleService::class.java).apply {
+            action = ACTION_STOP
+        }
+        val stopPi = PendingIntent.getService(
+            this,
+            1,
+            stopIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stopLabel = if (isScooterConnected) "Disconnect" else "Stop scanning"
+        val stopAction = Notification.Action.Builder(
+            android.graphics.drawable.Icon.createWithResource(
+                this,
+                android.R.drawable.ic_menu_close_clear_cancel
+            ),
+            stopLabel,
+            stopPi
+        ).build()
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentTitle("Pillion")
             .setContentText(text)
-            .setContentIntent(pi)
+            .setContentIntent(openIntent)
+            .addAction(stopAction)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .build()
     }
 
     private fun updateNotification(text: String) {
-        getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(text))
+        try {
+            getSystemService(NotificationManager::class.java)?.notify(NOTIF_ID, buildNotification(text))
+        } catch (_: Exception) {
+        }
     }
 }

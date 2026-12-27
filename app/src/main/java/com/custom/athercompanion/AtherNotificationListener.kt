@@ -158,14 +158,24 @@ class AtherNotificationListener : NotificationListenerService() {
         }
     }
 
+    private var lastAutoReviveAtMs = 0L
+
     private fun pushMediaUpdate() {
         try {
             val prefs = getSharedPreferences("ather_companion", MODE_PRIVATE)
-            if (!AtherBleService.isRunning && prefs.getBoolean("service_active", false)) {
-                val restartIntent = android.content.Intent(this, AtherBleService::class.java).apply {
-                    action = AtherBleService.ACTION_START
+            val now = System.currentTimeMillis()
+            if (!AtherBleService.isRunning &&
+                prefs.getBoolean("service_active", false) &&
+                now - lastAutoReviveAtMs >= 15_000L
+            ) {
+                val bm = getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
+                if (bm?.adapter?.isEnabled == true) {
+                    lastAutoReviveAtMs = now
+                    val restartIntent = android.content.Intent(this, AtherBleService::class.java).apply {
+                        action = AtherBleService.ACTION_START
+                    }
+                    startForegroundService(restartIntent)
                 }
-                startForegroundService(restartIntent)
             }
         } catch (_: Exception) {
         }

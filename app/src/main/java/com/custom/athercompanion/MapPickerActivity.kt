@@ -282,8 +282,17 @@ class MapPickerActivity : Activity() {
     }
 
     override fun onDestroy() {
+        pendingSearchRunnable?.let { searchHandler.removeCallbacks(it) }
+        pendingSearchRunnable = null
         mapView.release()
         super.onDestroy()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            mapView.trimCache()
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -418,7 +427,7 @@ class MapPickerActivity : Activity() {
     }
 
     /**
-     * Minimal slippy-map View backed by a 16-tile RGB_565 LruCache (~2 MB RAM max).
+     * Minimal slippy-map View backed by a 32-tile RGB_565 LruCache (~4 MB RAM max).
      */
     private class SlippyMapView(
         context: Context,
@@ -436,7 +445,7 @@ class MapPickerActivity : Activity() {
         private val mainHandler = Handler(Looper.getMainLooper())
         private val executor = Executors.newFixedThreadPool(4)
         private val inFlight = ConcurrentHashMap.newKeySet<String>()
-        private val tileCache = LruCache<String, Bitmap>(64)
+        private val tileCache = LruCache<String, Bitmap>(32)
         private val srcRect = android.graphics.Rect()
         private val dstRect = android.graphics.RectF()
         private val filterPaint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -513,7 +522,12 @@ class MapPickerActivity : Activity() {
             }
         }
 
+        fun trimCache() {
+            tileCache.evictAll()
+        }
+
         fun release() {
+            mainHandler.removeCallbacksAndMessages(null)
             executor.shutdownNow()
             tileCache.evictAll()
         }
