@@ -85,11 +85,16 @@ object OfflineNavEngine {
     private var routeCumArc: DoubleArray = DoubleArray(0)
     private var stepArcMeters: DoubleArray = DoubleArray(0)
     private var maxRiderArcMeters = 0.0
+    private var lastSegmentIndex = 0
+    private var consecutiveBackwardCount = 0
+    private var lastBackwardRerouteAtMs = 0L
     private var stepIdx = 0
     private var routeGeneration = 0L
     private var isRerouting = false
     private var locationManager: LocationManager? = null
     private var wakeLock: android.os.PowerManager.WakeLock? = null
+    @Volatile
+    private var appContext: Context? = null
     @Volatile
     var isNavBannerOverrideActive = false
         private set
@@ -114,6 +119,8 @@ object OfflineNavEngine {
         routeCumArc = RouteProgressMath.buildCumulativeArcMeters(route.polyline)
         stepArcMeters = RouteProgressMath.mapStepArcMeters(stepPoints, route.polyline, routeCumArc)
         maxRiderArcMeters = 0.0
+        lastSegmentIndex = 0
+        consecutiveBackwardCount = 0
         stepIdx = 0
     }
 
@@ -179,6 +186,8 @@ object OfflineNavEngine {
 
     fun startNavigation(context: Context, destinationInput: String) {
         val appCtx = context.applicationContext
+        appContext = appCtx
+        VoiceAlertManager.resetTripFlags()
         val gen = beginNewSession()
         AtherBleService.log("Nav: resolving '$destinationInput'...")
         currentInstruction = "Resolving destination..."
@@ -236,6 +245,8 @@ object OfflineNavEngine {
 
     fun startNavigation(context: Context, label: String, lat: Double, lon: Double) {
         val appCtx = context.applicationContext
+        appContext = appCtx
+        VoiceAlertManager.resetTripFlags()
         val gen = beginNewSession()
         if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) {
             AtherBleService.log("Nav: invalid coordinates ($lat, $lon)")
@@ -408,6 +419,14 @@ object OfflineNavEngine {
                     put("state", 1)
                 }
                 svc.enqueue(6, initData)
+                mainHandler.postDelayed({
+                    val stillActive = synchronized(stateLock) { isNavigating && gen == routeGeneration }
+                    if (stillActive) {
+                        updateProgress(origin)
+                    }
+                }, 350L)
+            } else {
+                updateProgress(origin)
             }
             try {
                 lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 2f, locationListener, Looper.getMainLooper())
@@ -417,14 +436,13 @@ object OfflineNavEngine {
                 lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000L, 15f, locationListener, Looper.getMainLooper())
             } catch (_: Exception) {
             }
-            updateProgress(origin)
         }
         AtherBleService.log("Nav started ($destLabel): ${route.steps.size} steps, ${route.polyline.size} pts. You can close Maps!")
     }
 
-    fun stopNavigation() = stopNavigationInternal(sendClearPacket = true)
+    fun stopNavigation() = stopNavigationInternal(sendClearPacket = true, shutdownTts = true)
 
-    private fun stopNavigationInternal(sendClearPacket: Boolean) {
+    private fun stopNavigationInternal(sendClearPacket: Boolean, shutdownTts: Boolean = true) {
         val wasNavigating = synchronized(stateLock) {
             currentInstruction = ""
             currentSummary = ""
@@ -448,6 +466,9 @@ object OfflineNavEngine {
                 if (hadBanner) {
                     AtherNotificationListener.syncCurrentMedia()
                 }
+            }
+            if (shutdownTts) {
+                VoiceAlertManager.shutdown()
             }
             AtherBleService.log("Nav stopped (GPS released)")
         }
@@ -481,7 +502,7 @@ object OfflineNavEngine {
                 if (isNavigating && AtherBleService.isScooterConnected) {
                     updateProgress(loc)
                 }
-            }, 250)
+            }, 350)
         }
     }
 
@@ -497,6 +518,8 @@ object OfflineNavEngine {
             return
         }
         val accOk = !loc.hasAccuracy() || loc.accuracy <= 40f
+        val highAccOk = !loc.hasAccuracy() || loc.accuracy <= 25f
+        val isMoving = !loc.hasSpeed() || loc.speed >= 2.0f
         if (accOk) {
             lastSentLocation = loc
         }
@@ -517,14 +540,31 @@ object OfflineNavEngine {
                 cumArc = routeCumArc,
                 stepArcMeters = stepArcMeters,
                 currentStepIdx = stepIdx,
-                accOk = accOk
+                accOk = accOk,
+                lastSegmentIndex = lastSegmentIndex
             )
             stepIdx = snap.stepIdx
-            if (accOk && snap.crossTrackMeters <= 45.0) {
+            lastSegmentIndex = snap.segmentIndex
+            if (highAccOk && isMoving && snap.crossTrackMeters <= 45.0) {
                 if (snap.riderArcMeters > maxRiderArcMeters) {
                     maxRiderArcMeters = snap.riderArcMeters
+                    consecutiveBackwardCount = 0
                 }
-                movingBackward = snap.riderArcMeters + 50.0 < maxRiderArcMeters
+                val backwardNow = snap.riderArcMeters + 50.0 < maxRiderArcMeters
+                val cooldownDone = now - lastBackwardRerouteAtMs >= 20_000L
+                if (backwardNow && cooldownDone) {
+                    consecutiveBackwardCount++
+                    if (consecutiveBackwardCount >= 2) {
+                        consecutiveBackwardCount = 0
+                        lastBackwardRerouteAtMs = now
+                        movingBackward = true
+                    } else {
+                        movingBackward = false
+                    }
+                } else {
+                    if (!backwardNow) consecutiveBackwardCount = 0
+                    movingBackward = false
+                }
             } else {
                 movingBackward = false
             }
@@ -555,6 +595,7 @@ object OfflineNavEngine {
 
         if (snap.isArrived) {
             AtherBleService.log("Nav: Arrived at destination!")
+            appContext?.let { VoiceAlertManager.speakArrival(it, activeDestLabel) }
             val svc = AtherBleService.instance
             if (svc != null && AtherBleService.isScooterConnected) {
                 svc.enqueue(6, AtherBleProtocol.buildTbtData(2, 0, 0, 0, 0))
@@ -568,9 +609,14 @@ object OfflineNavEngine {
                         svc.enqueue(6, stopData)
                         AtherNotificationListener.syncCurrentMedia()
                     }
+                    if (!isNavigating) {
+                        VoiceAlertManager.shutdown()
+                    }
                 }, 6000L)
+            } else {
+                mainHandler.postDelayed({ if (!isNavigating) VoiceAlertManager.shutdown() }, 6000L)
             }
-            stopNavigationInternal(sendClearPacket = false)
+            stopNavigationInternal(sendClearPacket = false, shutdownTts = false)
             return
         }
         var rerouteTarget: Triple<Long, Double, Double>? = null
@@ -628,6 +674,15 @@ object OfflineNavEngine {
         currentDistMeters = roundedDistToTurn
         currentEtaMin = etaMin
         notifyUi()
+        appContext?.let {
+            VoiceAlertManager.onNavProgress(
+                context = it,
+                instruction = next.instruction,
+                distanceMeters = roundedDistToTurn,
+                speedMps = loc.speed,
+                hasSpeed = loc.hasSpeed()
+            )
+        }
 
         val iconToSend = snap.displayIcon
         val tbtKey = "$iconToSend|$roundedDistToTurn|$etaMin|${DashFormatter.roundAtherDistance(remDist)}|${next.exit}"
@@ -650,7 +705,12 @@ object OfflineNavEngine {
             val svc = AtherBleService.instance
             if (svc != null && AtherBleService.isScooterConnected) {
                 svc.enqueue(6, AtherBleProtocol.buildTbtData(iconToSend, roundedDistToTurn, etaMin, remDist, next.exit))
-                val banner = DashFormatter.formatNavMusicBanner(iconToSend, next.exit, roundedDistToTurn, next.instruction)
+                val bannerEnabled = appContext?.let { ExperimentalPrefs.isNavBannerMusicEnabled(it) } ?: true
+                val banner = if (bannerEnabled) {
+                    DashFormatter.formatNavMusicBanner(iconToSend, next.exit, roundedDistToTurn, next.instruction)
+                } else {
+                    null
+                }
                 if (banner != null) {
                     if (banner != lastBannerOverride) {
                         lastBannerOverride = banner
@@ -690,13 +750,17 @@ object OfflineNavEngine {
                     if (!isNavigating || gen != routeGeneration) return@thread
                     if (route.steps.isEmpty()) {
                         isRerouting = false
+                        currentSummary = "No internet / route — keeping current path"
                         AtherBleService.log("Nav: Reroute returned empty steps, keeping current route")
+                        notifyUi()
                         return@thread
                     }
                     installRouteLocked(route)
                     isRerouting = false
                     lastSentAt = 0L
                     lastSentTbtKey = ""
+                    lastBannerOverride = null
+                    isNavBannerOverrideActive = false
                 }
                 AtherBleService.log("Nav: Rerouted (${route.steps.size} steps, ${route.polyline.size} pts)")
                 mainHandler.post {
@@ -709,8 +773,10 @@ object OfflineNavEngine {
                 synchronized(stateLock) {
                     if (gen == routeGeneration) {
                         isRerouting = false
+                        currentSummary = "No internet — keeping current route"
                     }
                 }
+                notifyUi()
                 AtherBleService.log("Nav reroute error: ${e.javaClass.simpleName}: ${e.message}")
             }
         }

@@ -62,4 +62,20 @@ class DashIconProbeTest {
         assertTrue(6 in types)
         assertTrue(7 in types)
     }
+
+    @Test
+    fun proactiveAndToastSuiteMatchesV14EnumsAndByteBounds() {
+        val steps = DashIconProbe.proactiveAndToastSuite()
+        assertEquals(6, steps.size)
+        for (step in steps) {
+            val payload = AtherBleProtocol.wrapPayload(step.t, step.data)
+            assertTrue(payload.size <= AtherBleProtocol.MAX_BLE_PAYLOAD_BYTES)
+        }
+        val firstVoice = String(AtherBleProtocol.wrapPayload(steps[0].t, steps[0].data), Charsets.UTF_8)
+        assertTrue(firstVoice.contains(""""s":7"""))
+        assertTrue(firstVoice.contains(""""p":5"""))
+        assertTrue(DashIconProbe.isValidToastMessage("POTHOLE AHEAD"))
+        assertTrue(!DashIconProbe.isValidToastMessage(""))
+        assertTrue(!DashIconProbe.isValidToastMessage("A".repeat(400)))
+    }
 }

@@ -124,4 +124,37 @@ class RouteProgressMathTest {
         assertEquals(22, AtherBleProtocol.mapManeuverFromText("Fork right").first)
         assertEquals(25, AtherBleProtocol.mapManeuverFromText("Merge onto highway").first)
     }
+
+    @Test
+    fun outAndBackRoutePrefersForwardSegmentWindow() {
+        // Outbound leg goes north (0..3), U-turns, inbound leg returns south right alongside (3..6)
+        val poly = listOf(
+            LatLon(18.5000, 73.8000),
+            LatLon(18.5020, 73.8000),
+            LatLon(18.5040, 73.8000),
+            LatLon(18.5040, 73.8001),
+            LatLon(18.5020, 73.8001),
+            LatLon(18.5000, 73.8001)
+        )
+        val stepPoints = listOf(poly[0], poly[2], poly[3], poly[5])
+        val stepIcons = intArrayOf(9, 15, 9, 2)
+        val cumArc = RouteProgressMath.buildCumulativeArcMeters(poly)
+        val stepArc = RouteProgressMath.mapStepArcMeters(stepPoints, poly, cumArc)
+
+        // Rider is already on the inbound leg (segment 4), near outbound segment 1
+        val snap = RouteProgressMath.computeProgress(
+            lat = 18.5020,
+            lon = 73.80005,
+            stepPoints = stepPoints,
+            stepIcons = stepIcons,
+            polyline = poly,
+            cumArc = cumArc,
+            stepArcMeters = stepArc,
+            currentStepIdx = 2,
+            accOk = true,
+            lastSegmentIndex = 4
+        )
+        assertTrue("Expected segment index >= 3 (inbound leg), got ${snap.segmentIndex}", snap.segmentIndex >= 3)
+        assertEquals(2, snap.stepIdx)
+    }
 }

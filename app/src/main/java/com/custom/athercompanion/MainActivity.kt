@@ -54,6 +54,10 @@ class MainActivity : Activity() {
     private lateinit var imgThemeRowIcon: android.widget.ImageView
     private lateinit var lblThemeRow: TextView
     private lateinit var rowCheckUpdates: View
+    private lateinit var rowExpFeatures: View
+    private lateinit var imgExpLabIcon: android.widget.ImageView
+    private lateinit var tvExpLabTitle: TextView
+    private lateinit var tvExpLabSub: TextView
     private lateinit var rowKonarcInfo: View
     private lateinit var btnDashProbe: View
     private lateinit var imgExpIcon: android.widget.ImageView
@@ -149,6 +153,10 @@ class MainActivity : Activity() {
         imgThemeRowIcon = findViewById(R.id.imgThemeRowIcon)
         lblThemeRow = findViewById(R.id.lblThemeRow)
         rowCheckUpdates = findViewById(R.id.rowCheckUpdates)
+        rowExpFeatures = findViewById(R.id.rowExpFeatures)
+        imgExpLabIcon = findViewById(R.id.imgExpLabIcon)
+        tvExpLabTitle = findViewById(R.id.tvExpLabTitle)
+        tvExpLabSub = findViewById(R.id.tvExpLabSub)
         rowKonarcInfo = findViewById(R.id.rowKonarcInfo)
         btnDashProbe = findViewById(R.id.btnDashProbe)
         imgExpIcon = findViewById(R.id.imgExpIcon)
@@ -206,28 +214,40 @@ class MainActivity : Activity() {
         isPairingMode = prefs.getBoolean("pairing_mode", true)
 
         rowCheckUpdates.setOnClickListener { btnCheckUpdates.performClick() }
+        rowExpFeatures.setOnClickListener { showExperimentalFeaturesDialog() }
         btnDashProbe.setOnClickListener { showDashProbeChooser() }
         rowKonarcInfo.setOnClickListener {
             android.app.AlertDialog.Builder(this)
-                .setTitle("Experimental Variants (Beta)")
+                .setTitle("Konarc S125 & 450S (Ather v14.0.0)")
                 .setMessage(
-                    "Confirmed on Ather Rizta S (DeepView LCD).\n\n" +
-                    "• Ather Konarc S125 (EL platform): Auto-detection for \"Konarc\" is enabled. " +
-                    "Pairing, calls, and music use the same Ather BLE flow; turn-by-turn nav requires AtherStack Pro.\n" +
-                    "• Ather 450S: Same DeepView display class, untested.\n\n" +
-                    "Tips: Force-stop the official Ather app before testing. Use Handlebar button mapper or Dash icon probe if any button or arrow behaves differently."
+                    "Confirmed in official Ather app v14.0.0:\n" +
+                    "All DeepView models share the exact same 5 GATT services, TX/RX UUIDs, 0xFFA0 beacon, and t=0..9 protocol.\n\n" +
+                    "• Ather Konarc S125 (EL platform):\n" +
+                    "  - Supported in v14.0.0 (connect_konarc / icon_konarc).\n" +
+                    "  - If TBT arrows don't appear on dash, check Debug Log for 'subscribed=[...]' — if D(TBT) is missing, Konarc firmware requires AtherStack Pro for TBT.\n" +
+                    "  - If controls don't respond on BOTH Ather app & Pillion, check Handlebar button mapper for live RX bytes (may require AtherStack Pro or different button code).\n" +
+                    "  - v14.0.0 supports platform key lengths: turn on Flexible Key Length in Experimental only if your token is 12–16 chars.\n\n" +
+                    "• Ather 450S:\n" +
+                    "  - Identical blueberry BLE protocol as Rizta S (RX 1..8 match).\n" +
+                    "  - Requires Pro Pack / AtherStack Pro.\n\n" +
+                    "• Poco / Xiaomi HyperOS / Realme / Oppo Tips:\n" +
+                    "  - Set Battery saver to No restrictions\n" +
+                    "  - Turn Autostart ON & Lock Pillion in Recents\n" +
+                    "  - Disable 'Pause app activity if unused'\n" +
+                    "  - Force-stop the official Ather app before testing"
                 )
                 .setPositiveButton("Got it", null)
                 .show()
         }
 
         updateModeTabs()
+        refreshExpSummary()
         renderSavedPlaces()
         UpdateChecker.checkForUpdates(this)
         attachPressScale(
             btnStartStop, btnNavGo, btnSavePlace, btnPickOnMap, btnNearestCharger,
             btnPrev, btnPlayPause, btnNext, btnSaveSms, btnSaveTomTomKey,
-            btnSendDashNote, btnButtonMap, btnDashProbe, rowKonarcInfo,
+            btnSendDashNote, btnButtonMap, btnDashProbe, rowKonarcInfo, rowExpFeatures,
             btnCheckUpdates, rowCheckUpdates, btnThemeToggle,
             btnTokenHelper, btnForceRepair, btnNightMode, btnWaFallback,
             btnRideHistory, btnPermissions, btnNotifAccess, btnTestNav,
@@ -646,8 +666,21 @@ class MainActivity : Activity() {
         }?.trim() ?: return
 
         if (shared.isNotEmpty()) {
-            etDestination.setText(shared)
-            OfflineNavEngine.startNavigation(this, shared)
+            if (ExperimentalPrefs.isShareIntentEnhancedEnabled(this)) {
+                val parsed = ExperimentalPrefs.parseSharedDestination(shared)
+                if (parsed.lat != null && parsed.lon != null) {
+                    val label = parsed.label.ifEmpty { String.format(java.util.Locale.US, "%.5f, %.5f", parsed.lat, parsed.lon) }
+                    etDestination.setText(label)
+                    android.widget.Toast.makeText(this, "Navigating to shared pin: $label", android.widget.Toast.LENGTH_SHORT).show()
+                    OfflineNavEngine.startNavigation(this, label, parsed.lat, parsed.lon)
+                } else {
+                    etDestination.setText(parsed.query)
+                    OfflineNavEngine.startNavigation(this, parsed.query)
+                }
+            } else {
+                etDestination.setText(shared)
+                OfflineNavEngine.startNavigation(this, shared)
+            }
         }
     }
 
@@ -768,18 +801,18 @@ class MainActivity : Activity() {
             R.id.divConn1, R.id.divConn2, R.id.divConnVert,
             R.id.divAlerts1, R.id.divAlerts2, R.id.divRoute1,
             R.id.divSys1, R.id.divSys2, R.id.divSys3,
-            R.id.divExp1, R.id.divExp2, R.id.divExp3, R.id.divExpV1, R.id.divExpV2
+            R.id.divExp0, R.id.divExp1, R.id.divExp2, R.id.divExp3, R.id.divExpV1, R.id.divExpV2
         ).forEach { findViewById<View>(it).setBackgroundColor(dividerColor) }
 
         // Primary & muted copy
         listOf(
             tvNavInstruction, tvTrackTitle, tvPermTitle, tvNotifTitle, lblThemeRow,
-            btnCheckUpdates, tvKonarcTitle, btnButtonMap, tvProbeTitle, btnToggleLogs,
+            btnCheckUpdates, tvExpLabTitle, tvKonarcTitle, btnButtonMap, tvProbeTitle, btnToggleLogs,
             btnTokenHelper, btnPickOnMap
         ).forEach { it.setTextColor(inkPrimary) }
         listOf(
             tvNavSummary, tvTrackArtist, tvPermSub, tvNotifSub,
-            tvKonarcSub, tvMapperSub, tvProbeSub, btnTestNav, btnTestCall, btnSavePlace
+            tvExpLabSub, tvKonarcSub, tvMapperSub, tvProbeSub, btnTestNav, btnTestCall, btnSavePlace
         ).forEach { it.setTextColor(inkMuted) }
         listOf(R.id.lblKey, R.id.lblWaSub, R.id.lblHistorySub).forEach { findViewById<TextView>(it).setTextColor(inkMuted) }
         listOf(R.id.lblWaTitle, R.id.lblHistoryTitle).forEach { findViewById<TextView>(it).setTextColor(inkPrimary) }
@@ -799,10 +832,11 @@ class MainActivity : Activity() {
         imgNotifIcon.setColorFilter(accent)
         imgThemeRowIcon.setImageResource(if (dark) R.drawable.ic_sun else R.drawable.ic_moon)
         imgThemeRowIcon.setColorFilter(if (dark) Color.parseColor("#FDE68A") else inkPrimary)
+        imgExpLabIcon.setColorFilter(accent)
         imgExpIcon.setColorFilter(Color.parseColor(if (dark) "#FCD34D" else "#D97706"))
         imgMapperIcon.setColorFilter(inkPrimary)
         imgProbeIcon.setColorFilter(accent)
-        listOf(R.id.chevPerm, R.id.chevNotif, R.id.chevUpdates, R.id.chevKonarc, R.id.chevMapper, R.id.chevProbe).forEach {
+        listOf(R.id.chevPerm, R.id.chevNotif, R.id.chevUpdates, R.id.chevExpLab, R.id.chevKonarc, R.id.chevMapper, R.id.chevProbe).forEach {
             findViewById<android.widget.ImageView>(it).setColorFilter(inkChev)
         }
 
@@ -813,7 +847,7 @@ class MainActivity : Activity() {
             it.setTextColor(inkPrimary)
             it.setHintTextColor(inkHint)
         }
-        listOf(btnPermissions, btnNotifAccess, rowCheckUpdates, rowKonarcInfo, btnDashProbe).forEach {
+        listOf(btnPermissions, btnNotifAccess, rowCheckUpdates, rowExpFeatures, rowKonarcInfo, btnDashProbe).forEach {
             it.background = makeRoundedBg("#00000000", null, 0f, ripple)
         }
 
@@ -1215,6 +1249,7 @@ class MainActivity : Activity() {
         }
         val options = arrayOf(
             "Audio / Call / Voice states (13 steps, ~36s)",
+            "Proactive Alerts & Toast (t=8 s=7, t=9) (6 steps, ~17s)",
             "TBT nav icons i=9..25, 3, 2 (20 steps, ~56s)",
             "Sweep t=10..20 on SVC_A (11 steps, ~31s)",
             "Sweep t=10..20 on SVC_B (11 steps, ~31s)",
@@ -1228,13 +1263,14 @@ class MainActivity : Activity() {
             .setItems(options) { _, which ->
                 when (which) {
                     0 -> runDashProbeSuite("Audio / Call / Voice", DashIconProbe.audioAndVoiceSuite())
-                    1 -> runDashProbeSuite("TBT Icons", DashIconProbe.tbtIconSuite())
-                    2 -> runDashProbeSuite("Sweep SVC_A (t=10..20)", DashIconProbe.sweepTypeSuite(AtherBleProtocol.SERVICE_A, "SVC_A"))
-                    3 -> runDashProbeSuite("Sweep SVC_B (t=10..20)", DashIconProbe.sweepTypeSuite(AtherBleProtocol.SERVICE_B, "SVC_B", data = """{"state":1}"""))
-                    4 -> runDashProbeSuite("Sweep SVC_C (t=10..20)", DashIconProbe.sweepTypeSuite(AtherBleProtocol.SERVICE_C, "SVC_C", data = """{"f":"TEST","m":"PROBE","isG":false,"ts":${System.currentTimeMillis()}}"""))
-                    5 -> runDashProbeSuite("Sweep SVC_D (t=10..20)", DashIconProbe.sweepTypeSuite(AtherBleProtocol.SERVICE_D, "SVC_D", data = """{"i":10,"d":200,"eta_t":5,"eta_d":1200,"e":0}"""))
-                    6 -> runDashProbeSuite("Sweep SVC_E (t=10..20)", DashIconProbe.sweepTypeSuite(AtherBleProtocol.SERVICE_E, "SVC_E", data = """{"s":1,"c":null,"p":null,"id":"pillion-1","st":null}"""))
-                    7 -> {
+                    1 -> runDashProbeSuite("Proactive Alerts & Toast", DashIconProbe.proactiveAndToastSuite())
+                    2 -> runDashProbeSuite("TBT Icons", DashIconProbe.tbtIconSuite())
+                    3 -> runDashProbeSuite("Sweep SVC_A (t=10..20)", DashIconProbe.sweepTypeSuite(AtherBleProtocol.SERVICE_A, "SVC_A"))
+                    4 -> runDashProbeSuite("Sweep SVC_B (t=10..20)", DashIconProbe.sweepTypeSuite(AtherBleProtocol.SERVICE_B, "SVC_B", data = """{"state":1}"""))
+                    5 -> runDashProbeSuite("Sweep SVC_C (t=10..20)", DashIconProbe.sweepTypeSuite(AtherBleProtocol.SERVICE_C, "SVC_C", data = """{"f":"TEST","m":"PROBE","isG":false,"ts":${System.currentTimeMillis()}}"""))
+                    6 -> runDashProbeSuite("Sweep SVC_D (t=10..20)", DashIconProbe.sweepTypeSuite(AtherBleProtocol.SERVICE_D, "SVC_D", data = """{"i":10,"d":200,"eta_t":5,"eta_d":1200,"e":0}"""))
+                    7 -> runDashProbeSuite("Sweep SVC_E (t=10..20)", DashIconProbe.sweepTypeSuite(AtherBleProtocol.SERVICE_E, "SVC_E", data = """{"s":1,"c":null,"p":null,"id":"pillion-1","st":null}"""))
+                    8 -> {
                         resetDashAfterProbe()
                         android.widget.Toast.makeText(this, "Sent idle reset packets", android.widget.Toast.LENGTH_SHORT).show()
                     }
@@ -1375,5 +1411,322 @@ class MainActivity : Activity() {
             svc.enqueueOnService(step.serviceUuid, step.t, step.data)
         }
         AtherNotificationListener.syncCurrentMedia()
+    }
+
+    private fun refreshExpSummary() {
+        val active = ExperimentalPrefs.countEnabled(this)
+        tvExpLabSub.text = "$active/6 toggles on · tap to explain & test each Beta feature"
+    }
+
+    private fun showExperimentalFeaturesDialog() {
+        val dp = resources.displayMetrics.density
+        val pad = (18 * dp).toInt()
+        val ink = Color.parseColor(if (isDarkMode) "#F1F5F9" else "#0E141B")
+        val muted = Color.parseColor(if (isDarkMode) "#94A3B8" else "#5A677A")
+        val accent = Color.parseColor(if (isDarkMode) "#00E5A3" else "#059669")
+        val divColor = Color.parseColor(if (isDarkMode) "#22FFFFFF" else "#140E141B")
+
+        val container = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(pad, (10 * dp).toInt(), pad, (10 * dp).toInt())
+        }
+
+        fun addDivider() {
+            container.addView(View(this).apply {
+                setBackgroundColor(divColor)
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    (1 * dp).toInt().coerceAtLeast(1)
+                ).apply { topMargin = (10 * dp).toInt(); bottomMargin = (10 * dp).toInt() }
+            })
+        }
+
+        fun addToggleRow(title: String, desc: String, testHint: String, key: String, getVal: () -> Boolean, extraAction: Pair<String, () -> Unit>? = null) {
+            val row = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+            }
+            val top = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            val tvTitle = TextView(this).apply {
+                text = title
+                textSize = 14f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(ink)
+                layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val sw = android.widget.Switch(this).apply {
+                isChecked = getVal()
+                setOnCheckedChangeListener { _, checked ->
+                    ExperimentalPrefs.setBoolean(this@MainActivity, key, checked)
+                    refreshExpSummary()
+                    AtherBleService.log("BETA [$title] -> ${if (checked) "ON" else "OFF"}")
+                }
+            }
+            top.addView(tvTitle)
+            top.addView(sw)
+            row.addView(top)
+
+            row.addView(TextView(this).apply {
+                text = desc
+                textSize = 12f
+                setTextColor(muted)
+                setLineSpacing(2f * dp, 1.0f)
+                setPadding(0, (3 * dp).toInt(), 0, 0)
+            })
+            row.addView(TextView(this).apply {
+                text = "Test: $testHint"
+                textSize = 11f
+                setTextColor(accent)
+                setPadding(0, (3 * dp).toInt(), 0, 0)
+            })
+            if (extraAction != null) {
+                row.addView(TextView(this).apply {
+                    text = extraAction.first
+                    textSize = 12f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(accent)
+                    setPadding(0, (6 * dp).toInt(), (12 * dp).toInt(), (2 * dp).toInt())
+                    setOnClickListener { extraAction.second() }
+                })
+            }
+            container.addView(row)
+            addDivider()
+        }
+
+        fun addActionRow(title: String, desc: String, testHint: String, buttonText: String, onClick: () -> Unit) {
+            val row = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+            }
+            row.addView(TextView(this).apply {
+                text = title
+                textSize = 14f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(ink)
+            })
+            row.addView(TextView(this).apply {
+                text = desc
+                textSize = 12f
+                setTextColor(muted)
+                setLineSpacing(2f * dp, 1.0f)
+                setPadding(0, (3 * dp).toInt(), 0, 0)
+            })
+            row.addView(TextView(this).apply {
+                text = "Test: $testHint"
+                textSize = 11f
+                setTextColor(accent)
+                setPadding(0, (3 * dp).toInt(), 0, 0)
+            })
+            row.addView(TextView(this).apply {
+                text = buttonText
+                textSize = 12f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(accent)
+                setPadding(0, (6 * dp).toInt(), (12 * dp).toInt(), (2 * dp).toInt())
+                setOnClickListener { onClick() }
+            })
+            container.addView(row)
+            addDivider()
+        }
+
+        addToggleRow(
+            title = "1. RX 9/16/17/18 Sleep, Wake & Safe Unpair",
+            desc = "From Ather v14.0.0: cleanly handles scooter key-off (RX=18), key-on wake (RX=17), pause/reset (RX=16), and remote unpair requests (RX=9) without dropping your Bluetooth bond or wiping your saved key.",
+            testHint = "Turn scooter OFF and back ON while watching Debug Log; verify notification switches to Waiting then auto-resyncs music/nav.",
+            key = ExperimentalPrefs.KEY_SLEEP_WAKE_RX,
+            getVal = { ExperimentalPrefs.isSleepWakeRxEnabled(this) }
+        )
+
+        addToggleRow(
+            title = "2. Smart TX Queue Coalescing (100ms)",
+            desc = "Matches Ather v14.0.0 pacing: waits 100ms between consecutive BLE sends, keeps only the latest media update, and drops t=3 album-art URLs when the queue exceeds 3 items to avoid lagging DeepView.",
+            testHint = "Rapidly skip 4-5 songs on Spotify and check that the dash stays responsive with no freeze.",
+            key = ExperimentalPrefs.KEY_QUEUE_COALESCE,
+            getVal = { ExperimentalPrefs.isQueueCoalesceEnabled(this) }
+        )
+
+        addActionRow(
+            title = "3. Quick Settings Tile",
+            desc = "Adds a Pillion toggle tile in Android's Quick Settings shade showing live Connected / Waiting / Off state. Tap once to start scanning or disconnect without opening the app.",
+            testHint = "Add the tile, pull down Quick Settings, tap it to start/stop BLE scanning, and watch the status subtitle update.",
+            buttonText = "Add tile to Quick Settings →",
+            onClick = { requestAddQuickSettingsTile() }
+        )
+
+        addToggleRow(
+            title = "4. Enhanced Maps Share & geo: Pins",
+            desc = "Parses shared Google Maps links, WhatsApp pins, @lat,lon URLs, and geo: URIs directly into coordinates and a clean label instead of sending raw URL text.",
+            testHint = "In Google Maps, tap Share on any pin and pick Pillion — it should show the clean name/coords and route right away.",
+            key = ExperimentalPrefs.KEY_SHARE_INTENT_ENHANCED,
+            getVal = { ExperimentalPrefs.isShareIntentEnhancedEnabled(this) }
+        )
+
+        addToggleRow(
+            title = "5. Roundabout Exit & Street Banner (t=2)",
+            desc = "DeepView's LCD EXIT digit isn't driven by standard t=6 packets. This briefly flashes hints like EXIT 2 150M or upcoming street names in the t=2 Music zone (within 300m), then restores your song.",
+            testHint = "Start navigation through a roundabout or turn < 300m away; toggle off to compare music-only vs banner mode.",
+            key = ExperimentalPrefs.KEY_NAV_BANNER_MUSIC,
+            getVal = { ExperimentalPrefs.isNavBannerMusicEnabled(this) }
+        )
+
+        addToggleRow(
+            title = "6. Phone / Earbud Voice Alerts (Offline TTS)",
+            desc = "Uses Android's built-in offline TextToSpeech (zero internet, zero idle RAM) to speak upcoming turns (≤150m), arrival, low phone battery (≤15%), and overspeed warnings (default >${ExperimentalPrefs.getOverspeedKmh(this)} km/h).",
+            testHint = "Tap Test Voice below with earbuds or speaker, then start a short ride to hear turn cues.",
+            key = ExperimentalPrefs.KEY_AUDIO_ALERTS,
+            getVal = { ExperimentalPrefs.isAudioAlertsEnabled(this) },
+            extraAction = "Test voice  •  Set speed limit →" to {
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Voice Alerts")
+                    .setItems(arrayOf("Speak test cue now", "Speed warning: 50 km/h", "Speed warning: 60 km/h", "Speed warning: 65 km/h (default)", "Speed warning: 70 km/h", "Speed warning: 80 km/h")) { _, which ->
+                        when (which) {
+                            0 -> VoiceAlertManager.speakTest(this)
+                            1 -> ExperimentalPrefs.setInt(this, ExperimentalPrefs.KEY_OVERSPEED_KMH, 50)
+                            2 -> ExperimentalPrefs.setInt(this, ExperimentalPrefs.KEY_OVERSPEED_KMH, 60)
+                            3 -> ExperimentalPrefs.setInt(this, ExperimentalPrefs.KEY_OVERSPEED_KMH, 65)
+                            4 -> ExperimentalPrefs.setInt(this, ExperimentalPrefs.KEY_OVERSPEED_KMH, 70)
+                            5 -> ExperimentalPrefs.setInt(this, ExperimentalPrefs.KEY_OVERSPEED_KMH, 80)
+                        }
+                        if (which > 0) {
+                            android.widget.Toast.makeText(this, "Overspeed alert set to ${ExperimentalPrefs.getOverspeedKmh(this)} km/h", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    .setNegativeButton("Close", null)
+                    .show()
+            }
+        )
+
+        addToggleRow(
+            title = "7. Flexible Pairing Key Length (Konarc S125 / EL)",
+            desc = "Ather v14.0.0 supports platform-specific key lengths (bleAdvertisingKeyLengthByPlatform). When ON, Pillion accepts up to 16 chars for Pairing mode instead of truncating at 11.",
+            testHint = "Leave OFF on Rizta S / 450S (11 chars). Turn ON only if your Konarc S125 token is 12–16 chars long.",
+            key = ExperimentalPrefs.KEY_FLEX_KEY_LEN,
+            getVal = { ExperimentalPrefs.isFlexKeyLenEnabled(this) }
+        )
+
+        addActionRow(
+            title = "8. Custom Idle Banner (t=2) & Toast (t=9)",
+            desc = "Send a short note/score/status (up to 11 chars) to the Music zone when idle, OR send an Ather t=9 toast message (<400B, envelope ≤500B) to test if your dash renders popups while riding.",
+            testHint = "Try t=2 preset 'TEST OK' first, then t=9 toast; tap Restore Music when done. (100% offline — no external weather/cricket API added.)",
+            buttonText = "Open banner & toast tester →",
+            onClick = { showCustomBannerOrToastDialog() }
+        )
+
+        addActionRow(
+            title = "9. Local Ride Savings Insights",
+            desc = "Estimates ₹ saved across your locally stored Ride History vs a 45 km/L petrol scooter (minus ~₹0.25/km EV electricity cost). 100% on-device — no cloud login required.",
+            testHint = "Enable Ride History under System, complete a short trip, then check total km and estimated savings here.",
+            buttonText = "View ride savings →",
+            onClick = { showRideSavingsDialog() }
+        )
+
+        val scroll = ScrollView(this).apply { addView(container) }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Experimental Features (Beta)")
+            .setView(scroll)
+            .setPositiveButton("Done") { _, _ -> refreshExpSummary() }
+            .setOnDismissListener { refreshExpSummary() }
+            .show()
+    }
+
+    private fun requestAddQuickSettingsTile() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                val sbm = getSystemService(android.app.StatusBarManager::class.java)
+                val comp = android.content.ComponentName(this, PillionTileService::class.java)
+                sbm?.requestAddTileService(
+                    comp,
+                    "Pillion",
+                    android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_bolt),
+                    mainExecutor
+                ) { code ->
+                    val msg = when (code) {
+                        android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> "Pillion tile added to Quick Settings!"
+                        android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "Pillion tile is already in Quick Settings."
+                        else -> "You can add 'Pillion' manually from Edit Quick Settings."
+                    }
+                    android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
+                }
+                return
+            } catch (_: Exception) {
+            }
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Add Quick Settings Tile")
+            .setMessage("Swipe down twice from the top of your screen → tap the pencil (Edit) button → drag 'Pillion' into your active tiles.")
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
+    private fun showCustomBannerOrToastDialog() {
+        val input = EditText(this).apply {
+            hint = "e.g. TEST OK, IND 142-3, ON MY WAY"
+            setSingleLine(true)
+            setPadding(48, 32, 48, 24)
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Idle Banner (t=2) & Toast (t=9)")
+            .setMessage("t=2 shows up to 11 alphanumeric chars in the Music zone. t=9 sends Ather's official toast packet (≤500B envelope).")
+            .setView(input)
+            .setPositiveButton("Send t=2") { _, _ ->
+                val svc = AtherBleService.instance
+                val raw = input.text.toString().trim().ifEmpty { "TEST OK" }
+                if (svc == null || !AtherBleService.isScooterConnected) {
+                    android.widget.Toast.makeText(this, "Connect to scooter first", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    val clean = raw.replace('.', '-').uppercase(java.util.Locale.US).replace(Regex("[^A-Z0-9\\- ]"), " ").take(11).trim().ifEmpty { "TEST OK" }
+                    svc.enqueue(2, AtherBleProtocol.buildMediaData(clean, "", true, 100f, 1f))
+                    android.widget.Toast.makeText(this, "Sent t=2 banner: $clean", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNeutralButton("Send t=9 toast") { _, _ ->
+                val svc = AtherBleService.instance
+                val raw = input.text.toString().trim().ifEmpty { "PILLION TEST TOAST" }
+                if (svc == null || !AtherBleService.isScooterConnected) {
+                    android.widget.Toast.makeText(this, "Connect to scooter first", android.widget.Toast.LENGTH_SHORT).show()
+                } else if (svc.sendToastMessage(raw)) {
+                    android.widget.Toast.makeText(this, "Sent t=9 toast!", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    android.widget.Toast.makeText(this, "Toast too long or scooter asleep", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Restore music") { _, _ ->
+                AtherNotificationListener.syncCurrentMedia()
+            }
+            .show()
+    }
+
+    private fun showRideSavingsDialog() {
+        val rides = RideHistoryStore.loadRides(this)
+        val petrolPrice = ExperimentalPrefs.getPetrolPriceInr(this)
+        val summary = ExperimentalPrefs.computeRideSavings(rides, petrolPrice)
+        val msg = if (summary.rideCount == 0) {
+            "No local rides recorded yet.\n\n" +
+                "Turn on Ride History under System to track rides locally on this phone. " +
+                "Baseline: 45 km/L petrol at ₹$petrolPrice/L vs ₹0.25/km EV charging."
+        } else {
+            "Rides recorded: ${summary.rideCount}\n" +
+                "Total distance: ${String.format(java.util.Locale.US, "%.1f km", summary.totalKm)}\n" +
+                "Total ride time: ${summary.totalMinutes} min\n\n" +
+                "Est. petrol cost (45 km/L @ ₹$petrolPrice/L): ₹${String.format(java.util.Locale.US, "%.0f", summary.petrolCostInr)}\n" +
+                "Est. EV cost (₹0.25/km): ₹${String.format(java.util.Locale.US, "%.0f", summary.evCostInr)}\n" +
+                "Estimated saved: ₹${String.format(java.util.Locale.US, "%.0f", summary.savedInr)}"
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Local Ride Savings Insights")
+            .setMessage(msg)
+            .setPositiveButton("Close", null)
+            .setNeutralButton("Change petrol ₹/L") { _, _ ->
+                val prices = arrayOf(95, 100, 105, 110, 115)
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Petrol Price (₹/L)")
+                    .setItems(prices.map { "₹$it / L" }.toTypedArray()) { _, i ->
+                        ExperimentalPrefs.setInt(this, ExperimentalPrefs.KEY_PETROL_PRICE_INR, prices[i])
+                        showRideSavingsDialog()
+                    }
+                    .show()
+            }
+            .show()
     }
 }

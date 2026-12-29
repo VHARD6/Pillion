@@ -156,6 +156,65 @@ object DashIconProbe {
         return listOf(init) + body
     }
 
+    /**
+     * Tests Ather v14.0.0 proactive alert states (t=8: s=7 PROACTIVE / p=5 PROACTIVE_ALERT,
+     * s=6 HMI_RESPONSE, s=4 EXECUTE_HMI_CMD) and t=9 toast popups on the scooter cluster.
+     */
+    fun proactiveAndToastSuite(): List<ProbeStep> = listOf(
+        ProbeStep(
+            label = "Proactive alert (t=8 s=7, p=5)",
+            serviceUuid = AtherBleProtocol.SERVICE_E,
+            serviceTag = "SVC_E",
+            t = 8,
+            data = """{"s":7,"c":null,"p":5,"id":"pillion-p1","st":null}"""
+        ),
+        ProbeStep(
+            label = "HMI response range (t=8 s=6, p=4)",
+            serviceUuid = AtherBleProtocol.SERVICE_E,
+            serviceTag = "SVC_E",
+            t = 8,
+            data = """{"s":6,"c":null,"p":4,"id":"pillion-p2","st":null}"""
+        ),
+        ProbeStep(
+            label = "HMI nav command (t=8 s=4, p=0)",
+            serviceUuid = AtherBleProtocol.SERVICE_E,
+            serviceTag = "SVC_E",
+            t = 8,
+            data = """{"s":4,"c":null,"p":0,"id":"pillion-p3","st":null}"""
+        ),
+        ProbeStep(
+            label = "Toast: Pothole ahead (t=9)",
+            serviceUuid = AtherBleProtocol.SERVICE_A,
+            serviceTag = "SVC_A",
+            t = 9,
+            data = """{"message":"POTHOLE AHEAD"}"""
+        ),
+        ProbeStep(
+            label = "Toast: Low phone battery (t=9)",
+            serviceUuid = AtherBleProtocol.SERVICE_A,
+            serviceTag = "SVC_A",
+            t = 9,
+            data = """{"message":"LOW PHONE BAT 15%"}"""
+        ),
+        ProbeStep(
+            label = "Toast: Live score sample (t=9)",
+            serviceUuid = AtherBleProtocol.SERVICE_A,
+            serviceTag = "SVC_A",
+            t = 9,
+            data = """{"message":"IND 142/3 (15.2)"}"""
+        )
+    )
+
+    /** Matches Ather v14.0.0 server.d.l(): message < 400 UTF-8 bytes and serialized payload <= 500 bytes. */
+    fun isValidToastMessage(message: String): Boolean {
+        val trimmed = message.trim()
+        if (trimmed.isEmpty()) return false
+        val msgBytes = trimmed.toByteArray(Charsets.UTF_8).size
+        if (msgBytes >= 400) return false
+        val envelope = AtherBleProtocol.wrapPayload(9, """{"message":"${AtherBleProtocol.escapeJson(trimmed)}"}""")
+        return envelope.size <= 500
+    }
+
     /** Cleanly returns voice, call, nav, and link heartbeat to idle after probing. */
     fun resetSteps(): List<ProbeStep> = listOf(
         ProbeStep("Reset voice", AtherBleProtocol.SERVICE_E, "SVC_E", 8, """{"s":0,"c":null,"p":null,"id":"pillion-1","st":null}"""),

@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Build
@@ -15,10 +16,14 @@ import android.os.Handler
 import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import org.json.JSONObject
 
 class AtherNotificationListener : NotificationListenerService() {
 
     companion object {
+        @Volatile
+        private var instance: AtherNotificationListener? = null
+
         @Volatile
         var activeController: MediaController? = null
             private set
@@ -35,8 +40,20 @@ class AtherNotificationListener : NotificationListenerService() {
         var isMediaPlaying: Boolean = false
             private set
 
+        @Volatile
+        private var mediaNotifPackage: String = ""
+
+        @Volatile
+        private var mediaNotifTitle: String = ""
+
+        @Volatile
+        private var mediaNotifArtist: String = ""
+
+        private val mainHandler = Handler(Looper.getMainLooper())
+
         fun controlMedia(action: String): Boolean {
             return try {
+                instance?.refreshBestController()
                 val ctrl = activeController ?: return false
                 val tc = ctrl.transportControls
                 when (action) {
@@ -55,35 +72,93 @@ class AtherNotificationListener : NotificationListenerService() {
         }
 
         fun syncCurrentMedia() {
+            instance?.refreshBestController()
             updateCurrentMedia(notifyUi = false)
+        }
+
+        private fun isActivelyPlaying(state: Int?): Boolean = state == PlaybackState.STATE_PLAYING
+
+        private fun pickBestController(
+            controllers: List<MediaController>?,
+            current: MediaController?
+        ): MediaController? {
+            if (controllers.isNullOrEmpty()) return null
+            val playing = controllers.filter { isActivelyPlaying(it.playbackState?.state) }
+            if (playing.isNotEmpty()) {
+                return playing.firstOrNull { it.packageName == current?.packageName }
+                    ?: playing.firstOrNull { it.packageName == "com.spotify.music" }
+                    ?: playing.first()
+            }
+            val buffering = controllers.filter {
+                val st = it.playbackState?.state
+                st == PlaybackState.STATE_BUFFERING || st == PlaybackState.STATE_CONNECTING
+            }
+            if (buffering.isNotEmpty()) {
+                return buffering.firstOrNull { it.packageName == current?.packageName } ?: buffering.first()
+            }
+            if (current != null && controllers.any { it.sessionToken == current.sessionToken } &&
+                !extractTitle(current).isNullOrBlank()
+            ) {
+                return current
+            }
+            return controllers.firstOrNull { !extractTitle(it).isNullOrBlank() }
+                ?: controllers.firstOrNull { it.packageName == "com.spotify.music" }
+                ?: controllers.first()
+        }
+
+        private fun extractTitle(ctrl: MediaController): String? {
+            val meta = ctrl.metadata
+            val fromMeta = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
+                ?.takeIf { it.isNotBlank() }
+                ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+                    ?.takeIf { it.isNotBlank() }
+            if (fromMeta != null) return fromMeta
+            if (ctrl.packageName == mediaNotifPackage && mediaNotifTitle.isNotBlank()) {
+                return mediaNotifTitle
+            }
+            return null
+        }
+
+        private fun extractArtist(ctrl: MediaController): String {
+            val meta = ctrl.metadata
+            val fromMeta = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                ?.takeIf { it.isNotBlank() }
+                ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+                    ?.takeIf { it.isNotBlank() }
+                ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
+                    ?.takeIf { it.isNotBlank() }
+                ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM)
+                    ?.takeIf { it.isNotBlank() }
+            if (fromMeta != null) return fromMeta
+            if (ctrl.packageName == mediaNotifPackage && mediaNotifArtist.isNotBlank()) {
+                return mediaNotifArtist
+            }
+            return ""
         }
 
         private fun updateCurrentMedia(notifyUi: Boolean) {
             try {
-                val ctrl = activeController ?: return
-                val meta = ctrl.metadata ?: return
-                val rawTitle = meta.getString(MediaMetadata.METADATA_KEY_TITLE) ?: return
+                val ctrl = activeController
+                val rawTitle = ctrl?.let { extractTitle(it) }
+                    ?: mediaNotifTitle.takeIf { it.isNotBlank() }
+                    ?: return
                 val title = DashFormatter.formatMediaTitle(rawTitle)
                 if (title.isBlank()) return
-                val rawArtist = meta.getString(MediaMetadata.METADATA_KEY_ARTIST)
-                    ?: meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
-                    ?: ""
+                val rawArtist = ctrl?.let { extractArtist(it) } ?: mediaNotifArtist
                 val artist = DashFormatter.formatMediaArtist(rawArtist)
-                val state = ctrl.playbackState
+                val state = ctrl?.playbackState
                 val isPlaying = state?.state == PlaybackState.STATE_PLAYING
 
                 currentTrackTitle = title
                 currentTrackArtist = artist
                 isMediaPlaying = isPlaying
                 if (notifyUi) {
-                    Handler(Looper.getMainLooper()).post {
-                        AtherBleService.onStateChanged?.invoke()
-                    }
+                    mainHandler.post { AtherBleService.onStateChanged?.invoke() }
                 }
 
                 val svc = AtherBleService.instance ?: return
                 if (!AtherBleService.isScooterConnected || OfflineNavEngine.isNavBannerOverrideActive || AtherBleService.isProbeActive) return
-                val durationSec = (meta.getLong(MediaMetadata.METADATA_KEY_DURATION) / 1000f).coerceAtLeast(0f)
+                val durationSec = ((ctrl?.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L) / 1000f).coerceAtLeast(0f)
                 val posSec = ((state?.position ?: 0L) / 1000f).coerceAtLeast(0f)
                 svc.enqueue(2, AtherBleProtocol.buildMediaData(title, artist, isPlaying, durationSec, posSec))
             } catch (e: Exception) {
@@ -97,6 +172,8 @@ class AtherNotificationListener : NotificationListenerService() {
 
     private var lastNavKey = ""
     private var lastNavSentAt = 0L
+    private var mapsNavSessionActive = false
+    private var lastAutoReviveAtMs = 0L
 
     private val mediaCallback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) {
@@ -104,27 +181,33 @@ class AtherNotificationListener : NotificationListenerService() {
         }
 
         override fun onPlaybackStateChanged(state: PlaybackState?) {
+            if (!isActivelyPlaying(state?.state)) {
+                refreshBestController()
+            }
+            pushMediaUpdate()
+        }
+
+        override fun onSessionDestroyed() {
+            activeController = null
+            refreshBestController()
             pushMediaUpdate()
         }
     }
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
-        val preferred = controllers?.firstOrNull { it.packageName == "com.spotify.music" }
-            ?: controllers?.firstOrNull()
-        attachToController(preferred)
+        val best = pickBestController(controllers, activeController)
+        attachToController(best)
     }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        AtherBleService.log("NotificationListener connected (Maps TBT, WhatsApp & Spotify Media active)")
+        instance = this
+        AtherBleService.log("NotificationListener connected (Maps TBT, WhatsApp & multi-app Media active)")
         try {
             mediaSessionManager = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
             val comp = ComponentName(this, AtherNotificationListener::class.java)
             mediaSessionManager?.addOnActiveSessionsChangedListener(sessionsListener, comp)
-            val sessions = mediaSessionManager?.getActiveSessions(comp)
-            val preferred = sessions?.firstOrNull { it.packageName == "com.spotify.music" }
-                ?: sessions?.firstOrNull()
-            attachToController(preferred)
+            refreshBestController()
         } catch (e: Exception) {
             AtherBleService.log("MediaSessionManager init error: ${e.message}")
         }
@@ -136,12 +219,29 @@ class AtherNotificationListener : NotificationListenerService() {
         } catch (_: Exception) {
         }
         activeController = null
+        mediaNotifPackage = ""
+        mediaNotifTitle = ""
+        mediaNotifArtist = ""
+        mapsNavSessionActive = false
         try {
             mediaSessionManager?.removeOnActiveSessionsChangedListener(sessionsListener)
         } catch (_: Exception) {
         }
+        if (instance === this) instance = null
+        mainHandler.removeCallbacksAndMessages(null)
         whatsappParser.clearDedupCache()
         super.onListenerDisconnected()
+    }
+
+    private fun refreshBestController() {
+        try {
+            val mgr = mediaSessionManager ?: (getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager)
+                ?.also { mediaSessionManager = it } ?: return
+            val comp = ComponentName(this, AtherNotificationListener::class.java)
+            val sessions = mgr.getActiveSessions(comp)
+            attachToController(pickBestController(sessions, activeController))
+        } catch (_: Exception) {
+        }
     }
 
     private fun attachToController(controller: MediaController?) {
@@ -157,8 +257,6 @@ class AtherNotificationListener : NotificationListenerService() {
         } catch (_: Exception) {
         }
     }
-
-    private var lastAutoReviveAtMs = 0L
 
     private fun pushMediaUpdate() {
         try {
@@ -187,6 +285,48 @@ class AtherNotificationListener : NotificationListenerService() {
         when (sbn.packageName) {
             "com.google.android.apps.maps" -> handleMapsNotification(sbn)
             "com.whatsapp", "com.whatsapp.w4b" -> handleWhatsappNotification(sbn)
+            else -> handlePotentialMediaNotification(sbn)
+        }
+    }
+
+    /**
+     * Fallback for OEM/built-in media players (e.g. HyperOS Mi Music, VLC, browsers)
+     * that omit METADATA_KEY_TITLE or fail to surface in getActiveSessions().
+     */
+    private fun handlePotentialMediaNotification(sbn: StatusBarNotification) {
+        val notif = sbn.notification ?: return
+        val extras = notif.extras ?: return
+        val token = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            extras.getParcelable(Notification.EXTRA_MEDIA_SESSION, MediaSession.Token::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            extras.getParcelable(Notification.EXTRA_MEDIA_SESSION) as? MediaSession.Token
+        }
+        val isMediaStyle = token != null || notif.category == Notification.CATEGORY_TRANSPORT
+        if (!isMediaStyle) return
+
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        val artist = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        if (title.isNotEmpty()) {
+            mediaNotifPackage = sbn.packageName
+            mediaNotifTitle = title
+            mediaNotifArtist = artist
+        }
+
+        if (token != null) {
+            try {
+                val ctrl = MediaController(this, token)
+                val currentPlaying = isActivelyPlaying(activeController?.playbackState?.state)
+                if (!currentPlaying || isActivelyPlaying(ctrl.playbackState?.state)) {
+                    attachToController(ctrl)
+                    return
+                }
+            } catch (_: Exception) {
+            }
+        }
+        refreshBestController()
+        if (!isActivelyPlaying(activeController?.playbackState?.state) && title.isNotEmpty()) {
+            pushMediaUpdate()
         }
     }
 
@@ -219,15 +359,27 @@ class AtherNotificationListener : NotificationListenerService() {
 
         val navKey = "$icon|$roundedDist|$etaMin|$exitNum"
         val now = System.currentTimeMillis()
-        if (navKey == lastNavKey && now - lastNavSentAt < 4000) return
+        if (mapsNavSessionActive && navKey == lastNavKey && now - lastNavSentAt < 4000) return
         lastNavKey = navKey
         lastNavSentAt = now
 
-        AtherBleService.log("Maps TBT -> icon=$icon d=${roundedDist}m eta=${etaMin}m exit=$exitNum")
-        svc.enqueue(
-            6,
-            AtherBleProtocol.buildTbtData(icon, roundedDist, etaMin, roundedRem, exitNum)
-        )
+        val sendArrow = {
+            if (mapsNavSessionActive && AtherBleService.isScooterConnected) {
+                AtherBleService.log("Maps TBT -> icon=$icon d=${roundedDist}m eta=${etaMin}m exit=$exitNum")
+                svc.enqueue(6, AtherBleProtocol.buildTbtData(icon, roundedDist, etaMin, roundedRem, exitNum))
+            }
+        }
+        if (!mapsNavSessionActive) {
+            mapsNavSessionActive = true
+            val initData = JSONObject().apply {
+                put("i", 0)
+                put("state", 1)
+            }
+            svc.enqueue(6, initData)
+            mainHandler.postDelayed({ sendArrow() }, 350L)
+        } else {
+            sendArrow()
+        }
     }
 
     private fun handleWhatsappNotification(sbn: StatusBarNotification) {
@@ -265,7 +417,7 @@ class AtherNotificationListener : NotificationListenerService() {
             val preview = DashFormatter.formatMediaTitle("WA: ${parsed.sender}", 24)
             if (preview.isNotEmpty()) {
                 svc.enqueue(2, AtherBleProtocol.buildMediaData(preview, "", true, 100f, 1f))
-                Handler(Looper.getMainLooper()).postDelayed({
+                mainHandler.postDelayed({
                     if (!OfflineNavEngine.isNavBannerOverrideActive) {
                         syncCurrentMedia()
                     }
@@ -308,12 +460,29 @@ class AtherNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        if (sbn == null || sbn.packageName != "com.google.android.apps.maps") return
-        if (!sbn.isOngoing && sbn.notification.category != Notification.CATEGORY_NAVIGATION) return
+        if (sbn == null) return
+        val notif = sbn.notification
+        val isMediaRemoved = notif != null && (
+            notif.category == Notification.CATEGORY_TRANSPORT ||
+                notif.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true
+            )
+        if (isMediaRemoved && sbn.packageName == mediaNotifPackage) {
+            mediaNotifPackage = ""
+            mediaNotifTitle = ""
+            mediaNotifArtist = ""
+            refreshBestController()
+        }
+        if (sbn.packageName != "com.google.android.apps.maps") return
+        if (!sbn.isOngoing && notif?.category != Notification.CATEGORY_NAVIGATION) return
         lastNavKey = ""
+        mapsNavSessionActive = false
         val svc = AtherBleService.instance ?: return
         if (!AtherBleService.isScooterConnected) return
         AtherBleService.log("Maps navigation ended -> clearing TBT on dash")
-        svc.enqueue(6, AtherBleProtocol.buildTbtData(17, 0, 0, 0, 0))
+        val stopData = JSONObject().apply {
+            put("i", 0)
+            put("state", 0)
+        }
+        svc.enqueue(6, stopData)
     }
 }

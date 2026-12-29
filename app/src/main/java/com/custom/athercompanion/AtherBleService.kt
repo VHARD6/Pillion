@@ -65,6 +65,8 @@ class AtherBleService : Service() {
         val logs = CopyOnWriteArrayList<String>()
         var onStateChanged: (() -> Unit)? = null
         @Volatile
+        var tileStateListener: (() -> Unit)? = null
+        @Volatile
         var lastRxCmd: Int = -1
         @Volatile
         var onRxCommand: ((Int) -> Unit)? = null
@@ -85,12 +87,19 @@ class AtherBleService : Service() {
         private val uiHandler = Handler(Looper.getMainLooper())
         private val logTimeFormat = ThreadLocal.withInitial { SimpleDateFormat("HH:mm:ss", Locale.US) }
 
+        fun notifyUiListeners() {
+            uiHandler.post {
+                onStateChanged?.invoke()
+                tileStateListener?.invoke()
+            }
+        }
+
         fun log(msg: String) {
             android.util.Log.d("AtherCompanion", msg)
             val ts = logTimeFormat.get()?.format(Date()) ?: "00:00:00"
             logs.add("[$ts] $msg")
             if (logs.size > 60) logs.removeAt(0)
-            uiHandler.post { onStateChanged?.invoke() }
+            notifyUiListeners()
         }
     }
 
@@ -408,7 +417,14 @@ class AtherBleService : Service() {
                         .putLong("last_synced_ms", System.currentTimeMillis())
                         .putString("last_synced_name", connectedDeviceName)
                         .apply()
-                    log("Handshake ACK! Connected to $connectedDeviceName (MTU=$negotiatedMtu)")
+                    val subLabels = listOf(
+                        AtherBleProtocol.SERVICE_A to "A(call/toast)",
+                        AtherBleProtocol.SERVICE_B to "B(music)",
+                        AtherBleProtocol.SERVICE_C to "C(WA)",
+                        AtherBleProtocol.SERVICE_D to "D(TBT)",
+                        AtherBleProtocol.SERVICE_E to "E(voice)"
+                    ).filter { subscribedServices.contains(it.first) }.joinToString(",") { it.second }.ifEmpty { "none yet" }
+                    log("Handshake ACK! Connected to $connectedDeviceName (MTU=$negotiatedMtu, subscribed=[$subLabels])")
                     updateNotification("Connected to $connectedDeviceName")
                     mainHandler.postDelayed({
                         if (isScooterConnected) {
@@ -440,8 +456,17 @@ class AtherBleService : Service() {
                 }
             }
             isSending = false
-            drainQueue()
+            if (ExperimentalPrefs.isQueueCoalesceEnabled(this@AtherBleService) && txQueue.isNotEmpty()) {
+                mainHandler.removeCallbacks(delayedDrainRunnable)
+                mainHandler.postDelayed(delayedDrainRunnable, 100L)
+            } else {
+                drainQueue()
+            }
         }
+    }
+
+    private val delayedDrainRunnable = Runnable {
+        drainQueue()
     }
 
     fun hasSmsPermission(): Boolean {
@@ -653,7 +678,8 @@ class AtherBleService : Service() {
     }
 
     private fun startFallbackCycle() {
-        val raw = pairingKey.replace("\\s".toRegex(), "").take(11)
+        val maxKeyLen = if (ExperimentalPrefs.isFlexKeyLenEnabled(this)) 16 else 11
+        val raw = pairingKey.replace("\\s".toRegex(), "").take(maxKeyLen)
         val keys = linkedSetOf<String>().apply {
             if (raw.isNotEmpty()) add(raw)
             add("Ather")
@@ -777,6 +803,7 @@ class AtherBleService : Service() {
         mainHandler.removeCallbacks(handshakeRetryRunnable)
         mainHandler.removeCallbacks(cycleRunnable)
         mainHandler.removeCallbacks(txTimeoutRunnable)
+        mainHandler.removeCallbacks(delayedDrainRunnable)
         mainHandler.removeCallbacks(stopScanRunnable)
         stopPassiveScan()
         try {
@@ -794,7 +821,21 @@ class AtherBleService : Service() {
         subscribedServices.clear()
         lastTxServiceUuid = null
         isSending = false
-        mainHandler.post { onStateChanged?.invoke() }
+        notifyUiListeners()
+    }
+
+    fun sendToastMessage(text: String): Boolean {
+        val trimmed = text.trim()
+        if (!DashIconProbe.isValidToastMessage(trimmed)) {
+            log("Toast rejected: empty or exceeds Ather t=9 byte limit (500B)")
+            return false
+        }
+        if (connectedDevice == null || scooterAsleep) {
+            log("Toast skipped: scooter disconnected or asleep")
+            return false
+        }
+        enqueue(9, """{"message":"${AtherBleProtocol.escapeJson(trimmed)}"}""")
+        return true
     }
 
     fun enqueue(t: Int, data: Any) {
@@ -803,8 +844,19 @@ class AtherBleService : Service() {
             return
         }
         if (scooterAsleep && t != 0) return
+        if (t == 3 && ExperimentalPrefs.isQueueCoalesceEnabled(this) && txQueue.size > 3) {
+            log("Queue coalesce: dropped t=3 album art (queue=${txQueue.size})")
+            return
+        }
         val payload = AtherBleProtocol.wrapPayload(t, data)
         val svcUuid = AtherBleProtocol.serviceForType(t)
+        if (t == 6 && !subscribedServices.contains(svcUuid)) {
+            val now = System.currentTimeMillis()
+            if (now - lastTbtUnsubWarnAtMs > 15_000L) {
+                lastTbtUnsubWarnAtMs = now
+                log("WARNING: Scooter did not subscribe to TBT (SERVICE_D) — check AtherStack Pro or firmware!")
+            }
+        }
         val replaceable = when (t) {
             2 -> true
             6 -> {
@@ -848,8 +900,12 @@ class AtherBleService : Service() {
     @Volatile
     private var consecutiveTxFailures = 0
 
+    @Volatile
+    private var lastTbtUnsubWarnAtMs = 0L
+
     @Synchronized
     private fun drainQueue() {
+        mainHandler.removeCallbacks(delayedDrainRunnable)
         if (isSending) return
         val item = txQueue.poll() ?: return
         val device = connectedDevice ?: return
@@ -1030,25 +1086,68 @@ class AtherBleService : Service() {
                 }
             }
             9 -> {
-                log("Scooter sent unpair command (9)")
-                txQueue.clear()
+                if (ExperimentalPrefs.isSleepWakeRxEnabled(this)) {
+                    log("RX=9 [BETA]: Scooter requested unpair — cleared queue (saved key kept safe)")
+                    txQueue.clear()
+                    isScooterConnected = false
+                    scooterAsleep = false
+                    updateNotification("Scooter requested re-pair — open Pillion")
+                    notifyUiListeners()
+                } else {
+                    log("Scooter sent unpair command (9)")
+                    txQueue.clear()
+                }
             }
             16 -> {
-                log("Scooter paused BLE link (16)")
-                txQueue.clear()
+                if (ExperimentalPrefs.isSleepWakeRxEnabled(this)) {
+                    log("RX=16 [BETA]: Scooter resync/pause — resetting queue & marking waiting")
+                    txQueue.clear()
+                    scooterAsleep = false
+                    isScooterConnected = false
+                    callDeclineManager.onCallDeclinedWithoutSms()
+                    updateNotification("Waiting for ${connectedDeviceName.ifBlank { "scooter" }}")
+                    notifyUiListeners()
+                } else {
+                    log("Scooter paused BLE link (16)")
+                    txQueue.clear()
+                }
             }
             17 -> {
-                log("Scooter active/resumed (17) — syncing music & nav")
-                scooterAsleep = false
-                isScooterConnected = true
-                AtherNotificationListener.syncCurrentMedia()
-                OfflineNavEngine.onScooterReconnected()
-                mainHandler.post { onStateChanged?.invoke() }
+                if (ExperimentalPrefs.isSleepWakeRxEnabled(this)) {
+                    log("RX=17 [BETA]: Scooter woke up / key ON — stopping adv & resyncing music/nav")
+                    scooterAsleep = false
+                    isScooterConnected = true
+                    try {
+                        advertiser?.stopAdvertising(advertiseCallback)
+                    } catch (_: Exception) {
+                    }
+                    updateNotification("Connected to ${connectedDeviceName.ifBlank { "scooter" }}")
+                    AtherNotificationListener.syncCurrentMedia()
+                    OfflineNavEngine.onScooterReconnected()
+                    notifyUiListeners()
+                } else {
+                    log("Scooter active/resumed (17) — syncing music & nav")
+                    scooterAsleep = false
+                    isScooterConnected = true
+                    AtherNotificationListener.syncCurrentMedia()
+                    OfflineNavEngine.onScooterReconnected()
+                    mainHandler.post { onStateChanged?.invoke() }
+                }
             }
             18 -> {
-                log("Scooter sleep/standby (18)")
-                scooterAsleep = true
-                txQueue.clear()
+                if (ExperimentalPrefs.isSleepWakeRxEnabled(this)) {
+                    log("RX=18 [BETA]: Scooter asleep / key OFF — keeping BLE bond, clearing queue & state")
+                    scooterAsleep = true
+                    isScooterConnected = false
+                    txQueue.clear()
+                    callDeclineManager.onCallDeclinedWithoutSms()
+                    updateNotification("Waiting for ${connectedDeviceName.ifBlank { "scooter" }}")
+                    notifyUiListeners()
+                } else {
+                    log("Scooter sleep/standby (18)")
+                    scooterAsleep = true
+                    txQueue.clear()
+                }
             }
         }
     }

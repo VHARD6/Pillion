@@ -29,7 +29,8 @@ object RouteProgressMath {
         val riderArcMeters: Double,
         val crossTrackMeters: Double,
         val isArrived: Boolean,
-        val displayIcon: Int
+        val displayIcon: Int,
+        val segmentIndex: Int = 0
     )
 
     fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
@@ -153,16 +154,31 @@ object RouteProgressMath {
         currentStepIdx: Int,
         accOk: Boolean,
         arrivalRadiusMeters: Double = 35.0,
-        stepAdvanceRadiusMeters: Double = 25.0
+        stepAdvanceRadiusMeters: Double = 25.0,
+        lastSegmentIndex: Int = 0
     ): ProgressSnapshot {
         val count = stepPoints.size
         if (count == 0) {
-            return ProgressSnapshot(0, 0, 0, 0, 0.0, 0.0, false, 9)
+            return ProgressSnapshot(0, 0, 0, 0, 0.0, 0.0, false, 9, 0)
         }
 
         val hasPoly = polyline.size >= 2 && cumArc.size == polyline.size && stepArcMeters.size == count
         val proj = if (hasPoly) {
-            projectOntoPolyline(lat, lon, polyline, cumArc, minSegmentIndex = 0)
+            val maxSeg = polyline.size - 2
+            if (lastSegmentIndex > 0 && lastSegmentIndex <= maxSeg) {
+                val winStart = (lastSegmentIndex - 2).coerceAtLeast(0)
+                val winEnd = (lastSegmentIndex + 25).coerceAtMost(maxSeg)
+                val subPoly = polyline.subList(winStart, winEnd + 2)
+                val subArc = cumArc.copyOfRange(winStart, winEnd + 2)
+                val local = projectOntoPolyline(lat, lon, subPoly, subArc, minSegmentIndex = 0)
+                if (local.crossTrackMeters <= 45.0) {
+                    local.copy(segmentIndex = winStart + local.segmentIndex)
+                } else {
+                    projectOntoPolyline(lat, lon, polyline, cumArc, minSegmentIndex = 0)
+                }
+            } else {
+                projectOntoPolyline(lat, lon, polyline, cumArc, minSegmentIndex = 0)
+            }
         } else {
             PolylineProjection(0.0, Double.POSITIVE_INFINITY, 0)
         }
@@ -231,7 +247,8 @@ object RouteProgressMath {
             riderArcMeters = proj.arcMeters,
             crossTrackMeters = proj.crossTrackMeters,
             isArrived = isArrived,
-            displayIcon = displayIcon
+            displayIcon = displayIcon,
+            segmentIndex = proj.segmentIndex
         )
     }
 
