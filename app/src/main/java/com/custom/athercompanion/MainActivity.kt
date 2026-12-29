@@ -216,29 +216,7 @@ class MainActivity : Activity() {
         rowCheckUpdates.setOnClickListener { btnCheckUpdates.performClick() }
         rowExpFeatures.setOnClickListener { showExperimentalFeaturesDialog() }
         btnDashProbe.setOnClickListener { showDashProbeChooser() }
-        rowKonarcInfo.setOnClickListener {
-            android.app.AlertDialog.Builder(this)
-                .setTitle("Konarc S125 & 450S (Ather v14.0.0)")
-                .setMessage(
-                    "Confirmed in official Ather app v14.0.0:\n" +
-                    "All DeepView models share the exact same 5 GATT services, TX/RX UUIDs, 0xFFA0 beacon, and t=0..9 protocol.\n\n" +
-                    "• Ather Konarc S125 (EL platform):\n" +
-                    "  - Supported in v14.0.0 (connect_konarc / icon_konarc).\n" +
-                    "  - If TBT arrows don't appear on dash, check Debug Log for 'subscribed=[...]' — if D(TBT) is missing, Konarc firmware requires AtherStack Pro for TBT.\n" +
-                    "  - If controls don't respond on BOTH Ather app & Pillion, check Handlebar button mapper for live RX bytes (may require AtherStack Pro or different button code).\n" +
-                    "  - v14.0.0 supports platform key lengths: turn on Flexible Key Length in Experimental only if your token is 12–16 chars.\n\n" +
-                    "• Ather 450S:\n" +
-                    "  - Identical blueberry BLE protocol as Rizta S (RX 1..8 match).\n" +
-                    "  - Requires Pro Pack / AtherStack Pro.\n\n" +
-                    "• Poco / Xiaomi HyperOS / Realme / Oppo Tips:\n" +
-                    "  - Set Battery saver to No restrictions\n" +
-                    "  - Turn Autostart ON & Lock Pillion in Recents\n" +
-                    "  - Disable 'Pause app activity if unused'\n" +
-                    "  - Force-stop the official Ather app before testing"
-                )
-                .setPositiveButton("Got it", null)
-                .show()
-        }
+        rowKonarcInfo.setOnClickListener { showKonarcInfoSheet() }
 
         updateModeTabs()
         refreshExpSummary()
@@ -1418,17 +1396,345 @@ class MainActivity : Activity() {
         tvExpLabSub.text = "$active/6 toggles on · tap to explain & test each Beta feature"
     }
 
-    private fun showExperimentalFeaturesDialog() {
-        val dp = resources.displayMetrics.density
-        val pad = (18 * dp).toInt()
-        val ink = Color.parseColor(if (isDarkMode) "#F1F5F9" else "#0E141B")
-        val muted = Color.parseColor(if (isDarkMode) "#94A3B8" else "#5A677A")
+    private fun dpPx(value: Float): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun showPillionSheet(
+        title: String,
+        subtitle: String? = null,
+        badgeText: String? = null,
+        content: View,
+        primaryLabel: String,
+        onPrimary: ((android.app.Dialog) -> Unit)? = null,
+        secondaryLabel: String? = null,
+        onSecondary: ((android.app.Dialog) -> Unit)? = null,
+        neutralLabel: String? = null,
+        onNeutral: ((android.app.Dialog) -> Unit)? = null,
+        onDismiss: (() -> Unit)? = null,
+        maxContentHeightFraction: Float = 0.64f
+    ): android.app.Dialog {
+        val bgCard = if (isDarkMode) "#111722" else "#FFFFFF"
+        val strokeCard = if (isDarkMode) "#1E2B3D" else "#E2E8F0"
+        val bgWell = if (isDarkMode) "#1A2331" else "#EFF2F6"
+        val inkPrimary = Color.parseColor(if (isDarkMode) "#F1F5F9" else "#0E141B")
+        val inkMuted = Color.parseColor(if (isDarkMode) "#8A99AF" else "#647082")
+        val divColor = Color.parseColor(if (isDarkMode) "#1FFFFFFF" else "#EAEEF3")
+        val ripple = if (isDarkMode) "#24FFFFFF" else "#140E141B"
+        val primaryFill = if (isDarkMode) "#00E5A3" else "#0E141B"
+        val primaryInk = Color.parseColor(if (isDarkMode) "#061117" else "#FFFFFF")
+        val betaBg = if (isDarkMode) "#2B2110" else "#FEF3C7"
+        val betaInk = Color.parseColor(if (isDarkMode) "#FCD34D" else "#B45309")
+
+        val dialog = android.app.Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+
+        val root = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            background = makeRoundedBg(bgCard, strokeCard, 26f)
+            setPadding(dpPx(20f), dpPx(20f), dpPx(20f), dpPx(16f))
+        }
+
+        // Header
+        val header = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+        val titleRow = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        titleRow.addView(TextView(this).apply {
+            text = title
+            textSize = 18f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(inkPrimary)
+            letterSpacing = -0.02f
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+        })
+        if (badgeText != null) {
+            titleRow.addView(TextView(this).apply {
+                text = badgeText
+                textSize = 10f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(betaInk)
+                letterSpacing = 0.08f
+                background = makeRoundedBg(betaBg, null, 999f)
+                setPadding(dpPx(8f), dpPx(3f), dpPx(8f), dpPx(3f))
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { leftMargin = dpPx(8f) }
+            })
+        }
+        header.addView(titleRow)
+        if (subtitle != null) {
+            header.addView(TextView(this).apply {
+                text = subtitle
+                textSize = 12.5f
+                setTextColor(inkMuted)
+                setLineSpacing(dpPx(2f).toFloat(), 1f)
+                setPadding(0, dpPx(4f), 0, 0)
+            })
+        }
+        root.addView(header)
+
+        root.addView(View(this).apply {
+            setBackgroundColor(divColor)
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                dpPx(1f).coerceAtLeast(1)
+            ).apply {
+                topMargin = dpPx(14f)
+                bottomMargin = dpPx(12f)
+            }
+        })
+
+        // Scrollable content area capped to keep bottom buttons always visible
+        val maxH = (resources.displayMetrics.heightPixels * maxContentHeightFraction).toInt()
+        val scroll = object : ScrollView(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val capped = View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST)
+                super.onMeasure(widthMeasureSpec, capped)
+            }
+        }.apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(content)
+        }
+        root.addView(scroll, android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+
+        root.addView(View(this).apply {
+            setBackgroundColor(divColor)
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                dpPx(1f).coerceAtLeast(1)
+            ).apply {
+                topMargin = dpPx(12f)
+                bottomMargin = dpPx(14f)
+            }
+        })
+
+        // Action row
+        val btnRow = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+
+        if (neutralLabel != null) {
+            btnRow.addView(TextView(this).apply {
+                text = neutralLabel
+                textSize = 12.5f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(inkMuted)
+                gravity = android.view.Gravity.CENTER
+                background = makeRoundedBg(if (isDarkMode) "#111722" else "#FFFFFF", null, 999f, ripple)
+                setPadding(dpPx(10f), dpPx(10f), dpPx(10f), dpPx(10f))
+                setOnClickListener {
+                    if (onNeutral != null) onNeutral(dialog) else dialog.dismiss()
+                }
+            })
+        }
+
+        btnRow.addView(View(this).apply {
+            layoutParams = android.widget.LinearLayout.LayoutParams(0, 0, 1f)
+        })
+
+        if (secondaryLabel != null) {
+            val secBtn = TextView(this).apply {
+                text = secondaryLabel
+                textSize = 12.5f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(inkPrimary)
+                gravity = android.view.Gravity.CENTER
+                background = makeRoundedBg(bgWell, null, 999f, ripple)
+                setPadding(dpPx(16f), dpPx(10f), dpPx(16f), dpPx(10f))
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { rightMargin = dpPx(8f) }
+                setOnClickListener {
+                    if (onSecondary != null) onSecondary(dialog) else dialog.dismiss()
+                }
+            }
+            attachPressScale(secBtn)
+            btnRow.addView(secBtn)
+        }
+
+        val priBtn = TextView(this).apply {
+            text = primaryLabel
+            textSize = 13f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(primaryInk)
+            gravity = android.view.Gravity.CENTER
+            background = makeRoundedBg(primaryFill, null, 999f, ripple)
+            setPadding(dpPx(20f), dpPx(10f), dpPx(20f), dpPx(10f))
+            setOnClickListener {
+                if (onPrimary != null) onPrimary(dialog) else dialog.dismiss()
+            }
+        }
+        attachPressScale(priBtn)
+        btnRow.addView(priBtn)
+
+        root.addView(btnRow)
+
+        dialog.setContentView(root)
+        dialog.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            setDimAmount(if (isDarkMode) 0.64f else 0.36f)
+            val width = (resources.displayMetrics.widthPixels * 0.92f).toInt()
+            setLayout(width, android.view.WindowManager.LayoutParams.WRAP_CONTENT)
+            setGravity(android.view.Gravity.CENTER)
+        }
+        dialog.setOnDismissListener { onDismiss?.invoke() }
+
+        root.alpha = 0f
+        root.scaleX = 0.96f
+        root.scaleY = 0.96f
+        dialog.show()
+        root.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(190)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(2.0f))
+            .start()
+        return dialog
+    }
+
+    private fun stylePillToggle(tv: TextView, enabled: Boolean) {
+        val accentBg = if (isDarkMode) "#1D00E5A3" else "#1A059669"
+        val accentInk = Color.parseColor(if (isDarkMode) "#3DF7BA" else "#047857")
+        val offBg = if (isDarkMode) "#1A2331" else "#EFF2F6"
+        val offInk = Color.parseColor(if (isDarkMode) "#8A99AF" else "#647082")
+        val ripple = if (isDarkMode) "#24FFFFFF" else "#140E141B"
+        tv.text = if (enabled) "ON" else "OFF"
+        tv.setTextColor(if (enabled) accentInk else offInk)
+        tv.background = makeRoundedBg(if (enabled) accentBg else offBg, null, 999f, ripple)
+    }
+
+    private fun makeTonalInfoCard(tag: String, bullets: List<String>): View {
+        val bgWell = if (isDarkMode) "#161F2E" else "#F4F6FA"
+        val inkPrimary = Color.parseColor(if (isDarkMode) "#F1F5F9" else "#0E141B")
+        val inkMuted = Color.parseColor(if (isDarkMode) "#94A3B8" else "#5A677A")
         val accent = Color.parseColor(if (isDarkMode) "#00E5A3" else "#059669")
-        val divColor = Color.parseColor(if (isDarkMode) "#22FFFFFF" else "#140E141B")
+
+        return android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            background = makeRoundedBg(bgWell, null, 16f)
+            setPadding(dpPx(14f), dpPx(12f), dpPx(14f), dpPx(12f))
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dpPx(10f) }
+
+            addView(TextView(this@MainActivity).apply {
+                text = tag
+                textSize = 10.5f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(accent)
+                letterSpacing = 0.08f
+                setPadding(0, 0, 0, dpPx(6f))
+            })
+            bullets.forEachIndexed { i, line ->
+                val row = android.widget.LinearLayout(this@MainActivity).apply {
+                    orientation = android.widget.LinearLayout.HORIZONTAL
+                    setPadding(0, if (i == 0) 0 else dpPx(5f), 0, 0)
+                }
+                row.addView(TextView(this@MainActivity).apply {
+                    text = "•"
+                    textSize = 12.5f
+                    setTextColor(accent)
+                    setPadding(0, 0, dpPx(8f), 0)
+                })
+                row.addView(TextView(this@MainActivity).apply {
+                    text = line
+                    textSize = 12.5f
+                    setTextColor(if (i == 0) inkPrimary else inkMuted)
+                    setLineSpacing(dpPx(2f).toFloat(), 1f)
+                    layoutParams = android.widget.LinearLayout.LayoutParams(
+                        0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                    )
+                })
+                addView(row)
+            }
+        }
+    }
+
+    private fun showKonarcInfoSheet() {
+        val accentBg = if (isDarkMode) "#1D00E5A3" else "#1A059669"
+        val accentInk = Color.parseColor(if (isDarkMode) "#3DF7BA" else "#047857")
+
+        val content = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+
+        // Compatibility summary strip
+        content.addView(TextView(this).apply {
+            text = "Shared blueberry BLE stack  ·  5 services  ·  t=0..9  ·  0xFFA0 beacon"
+            textSize = 11.5f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(accentInk)
+            gravity = android.view.Gravity.CENTER
+            background = makeRoundedBg(accentBg, null, 12f)
+            setPadding(dpPx(12f), dpPx(9f), dpPx(12f), dpPx(9f))
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dpPx(12f) }
+        })
+
+        content.addView(makeTonalInfoCard(
+            tag = "ATHER KONARC S125  ·  EL PLATFORM",
+            bullets = listOf(
+                "Supported in official Ather v14.0.0 (connect_konarc / icon_konarc).",
+                "If TBT arrows don't appear on dash, check Debug Log for 'subscribed=[...]' — if D(TBT) is missing, Konarc firmware requires AtherStack Pro for TBT.",
+                "If handlebar controls don't respond on BOTH Ather app & Pillion, inspect live RX bytes in the Handlebar Button Mapper.",
+                "Enable Flexible Key Length in Experimental only if your pairing token is 12–16 chars."
+            )
+        ))
+
+        content.addView(makeTonalInfoCard(
+            tag = "ATHER 450S",
+            bullets = listOf(
+                "Identical blueberry BLE protocol as Rizta S (RX 1..8 match).",
+                "Requires Pro Pack / AtherStack Pro for dash controls and TBT."
+            )
+        ))
+
+        content.addView(makeTonalInfoCard(
+            tag = "POCO  ·  HYPEROS  ·  REALME  ·  OPPO TIPS",
+            bullets = listOf(
+                "Set Battery saver to 'No restrictions' and enable Autostart.",
+                "Lock Pillion in Recents and turn off 'Pause app activity if unused'.",
+                "Force-stop the official Ather app before testing Pillion."
+            )
+        ))
+
+        showPillionSheet(
+            title = "Konarc S125 & 450S",
+            subtitle = "Verified against official Ather app v14.0.0",
+            badgeText = "GUIDE",
+            content = content,
+            primaryLabel = "Got it",
+            maxContentHeightFraction = 0.62f
+        )
+    }
+
+    private fun showExperimentalFeaturesDialog() {
+        val ink = Color.parseColor(if (isDarkMode) "#F1F5F9" else "#0E141B")
+        val muted = Color.parseColor(if (isDarkMode) "#8A99AF" else "#647082")
+        val accent = Color.parseColor(if (isDarkMode) "#00E5A3" else "#059669")
+        val wellBg = if (isDarkMode) "#161F2E" else "#F4F6FA"
+        val actionBg = if (isDarkMode) "#1D00E5A3" else "#1A059669"
+        val actionInk = Color.parseColor(if (isDarkMode) "#3DF7BA" else "#047857")
+        val ripple = if (isDarkMode) "#24FFFFFF" else "#140E141B"
+        val divColor = Color.parseColor(if (isDarkMode) "#1FFFFFFF" else "#EAEEF3")
 
         val container = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
-            setPadding(pad, (10 * dp).toInt(), pad, (10 * dp).toInt())
         }
 
         fun addDivider() {
@@ -1436,12 +1742,69 @@ class MainActivity : Activity() {
                 setBackgroundColor(divColor)
                 layoutParams = android.widget.LinearLayout.LayoutParams(
                     android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-                    (1 * dp).toInt().coerceAtLeast(1)
-                ).apply { topMargin = (10 * dp).toInt(); bottomMargin = (10 * dp).toInt() }
+                    dpPx(1f).coerceAtLeast(1)
+                ).apply {
+                    topMargin = dpPx(12f)
+                    bottomMargin = dpPx(12f)
+                }
             })
         }
 
-        fun addToggleRow(title: String, desc: String, testHint: String, key: String, getVal: () -> Boolean, extraAction: Pair<String, () -> Unit>? = null) {
+        fun makeActionPill(label: String, onClick: () -> Unit): TextView {
+            return TextView(this).apply {
+                text = label
+                textSize = 11.5f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(actionInk)
+                background = makeRoundedBg(actionBg, null, 999f, ripple)
+                setPadding(dpPx(12f), dpPx(7f), dpPx(12f), dpPx(7f))
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dpPx(8f) }
+                setOnClickListener { onClick() }
+            }.also { attachPressScale(it) }
+        }
+
+        fun makeTestStrip(testHint: String): View {
+            return android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                background = makeRoundedBg(wellBg, null, 10f)
+                setPadding(dpPx(10f), dpPx(7f), dpPx(10f), dpPx(7f))
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dpPx(7f) }
+
+                addView(TextView(this@MainActivity).apply {
+                    text = "TEST"
+                    textSize = 9.5f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(accent)
+                    letterSpacing = 0.06f
+                    setPadding(0, dpPx(1f), dpPx(7f), 0)
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = testHint
+                    textSize = 11.5f
+                    setTextColor(muted)
+                    setLineSpacing(dpPx(1.5f).toFloat(), 1f)
+                    layoutParams = android.widget.LinearLayout.LayoutParams(
+                        0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                    )
+                })
+            }
+        }
+
+        fun addToggleRow(
+            title: String,
+            desc: String,
+            testHint: String,
+            key: String,
+            getVal: () -> Boolean,
+            extraAction: Pair<String, () -> Unit>? = null,
+            showDivider: Boolean = true
+        ) {
             val row = android.widget.LinearLayout(this).apply {
                 orientation = android.widget.LinearLayout.VERTICAL
             }
@@ -1449,59 +1812,64 @@ class MainActivity : Activity() {
                 orientation = android.widget.LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
             }
-            val tvTitle = TextView(this).apply {
+            top.addView(TextView(this).apply {
                 text = title
-                textSize = 14f
+                textSize = 13.5f
                 setTypeface(null, android.graphics.Typeface.BOLD)
                 setTextColor(ink)
-                layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                ).apply { rightMargin = dpPx(10f) }
+            })
+            val pill = TextView(this).apply {
+                textSize = 11f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                letterSpacing = 0.05f
+                gravity = android.view.Gravity.CENTER
+                minWidth = dpPx(52f)
+                setPadding(dpPx(12f), dpPx(6f), dpPx(12f), dpPx(6f))
             }
-            val sw = android.widget.Switch(this).apply {
-                isChecked = getVal()
-                setOnCheckedChangeListener { _, checked ->
-                    ExperimentalPrefs.setBoolean(this@MainActivity, key, checked)
-                    refreshExpSummary()
-                    AtherBleService.log("BETA [$title] -> ${if (checked) "ON" else "OFF"}")
-                }
+            stylePillToggle(pill, getVal())
+            pill.setOnClickListener {
+                val next = !getVal()
+                ExperimentalPrefs.setBoolean(this@MainActivity, key, next)
+                stylePillToggle(pill, next)
+                refreshExpSummary()
+                AtherBleService.log("BETA [$title] -> ${if (next) "ON" else "OFF"}")
             }
-            top.addView(tvTitle)
-            top.addView(sw)
+            attachPressScale(pill)
+            top.addView(pill)
             row.addView(top)
 
             row.addView(TextView(this).apply {
                 text = desc
                 textSize = 12f
                 setTextColor(muted)
-                setLineSpacing(2f * dp, 1.0f)
-                setPadding(0, (3 * dp).toInt(), 0, 0)
+                setLineSpacing(dpPx(2f).toFloat(), 1f)
+                setPadding(0, dpPx(5f), 0, 0)
             })
-            row.addView(TextView(this).apply {
-                text = "Test: $testHint"
-                textSize = 11f
-                setTextColor(accent)
-                setPadding(0, (3 * dp).toInt(), 0, 0)
-            })
+            row.addView(makeTestStrip(testHint))
             if (extraAction != null) {
-                row.addView(TextView(this).apply {
-                    text = extraAction.first
-                    textSize = 12f
-                    setTypeface(null, android.graphics.Typeface.BOLD)
-                    setTextColor(accent)
-                    setPadding(0, (6 * dp).toInt(), (12 * dp).toInt(), (2 * dp).toInt())
-                    setOnClickListener { extraAction.second() }
-                })
+                row.addView(makeActionPill(extraAction.first, extraAction.second))
             }
             container.addView(row)
-            addDivider()
+            if (showDivider) addDivider()
         }
 
-        fun addActionRow(title: String, desc: String, testHint: String, buttonText: String, onClick: () -> Unit) {
+        fun addActionRow(
+            title: String,
+            desc: String,
+            testHint: String,
+            buttonText: String,
+            onClick: () -> Unit,
+            showDivider: Boolean = true
+        ) {
             val row = android.widget.LinearLayout(this).apply {
                 orientation = android.widget.LinearLayout.VERTICAL
             }
             row.addView(TextView(this).apply {
                 text = title
-                textSize = 14f
+                textSize = 13.5f
                 setTypeface(null, android.graphics.Typeface.BOLD)
                 setTextColor(ink)
             })
@@ -1509,25 +1877,13 @@ class MainActivity : Activity() {
                 text = desc
                 textSize = 12f
                 setTextColor(muted)
-                setLineSpacing(2f * dp, 1.0f)
-                setPadding(0, (3 * dp).toInt(), 0, 0)
+                setLineSpacing(dpPx(2f).toFloat(), 1f)
+                setPadding(0, dpPx(5f), 0, 0)
             })
-            row.addView(TextView(this).apply {
-                text = "Test: $testHint"
-                textSize = 11f
-                setTextColor(accent)
-                setPadding(0, (3 * dp).toInt(), 0, 0)
-            })
-            row.addView(TextView(this).apply {
-                text = buttonText
-                textSize = 12f
-                setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(accent)
-                setPadding(0, (6 * dp).toInt(), (12 * dp).toInt(), (2 * dp).toInt())
-                setOnClickListener { onClick() }
-            })
+            row.addView(makeTestStrip(testHint))
+            row.addView(makeActionPill(buttonText, onClick))
             container.addView(row)
-            addDivider()
+            if (showDivider) addDivider()
         }
 
         addToggleRow(
@@ -1576,25 +1932,7 @@ class MainActivity : Activity() {
             testHint = "Tap Test Voice below with earbuds or speaker, then start a short ride to hear turn cues.",
             key = ExperimentalPrefs.KEY_AUDIO_ALERTS,
             getVal = { ExperimentalPrefs.isAudioAlertsEnabled(this) },
-            extraAction = "Test voice  •  Set speed limit →" to {
-                android.app.AlertDialog.Builder(this)
-                    .setTitle("Voice Alerts")
-                    .setItems(arrayOf("Speak test cue now", "Speed warning: 50 km/h", "Speed warning: 60 km/h", "Speed warning: 65 km/h (default)", "Speed warning: 70 km/h", "Speed warning: 80 km/h")) { _, which ->
-                        when (which) {
-                            0 -> VoiceAlertManager.speakTest(this)
-                            1 -> ExperimentalPrefs.setInt(this, ExperimentalPrefs.KEY_OVERSPEED_KMH, 50)
-                            2 -> ExperimentalPrefs.setInt(this, ExperimentalPrefs.KEY_OVERSPEED_KMH, 60)
-                            3 -> ExperimentalPrefs.setInt(this, ExperimentalPrefs.KEY_OVERSPEED_KMH, 65)
-                            4 -> ExperimentalPrefs.setInt(this, ExperimentalPrefs.KEY_OVERSPEED_KMH, 70)
-                            5 -> ExperimentalPrefs.setInt(this, ExperimentalPrefs.KEY_OVERSPEED_KMH, 80)
-                        }
-                        if (which > 0) {
-                            android.widget.Toast.makeText(this, "Overspeed alert set to ${ExperimentalPrefs.getOverspeedKmh(this)} km/h", android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    .setNegativeButton("Close", null)
-                    .show()
-            }
+            extraAction = "Test voice  ·  Set speed limit →" to { showVoiceAlertsSheet() }
         )
 
         addToggleRow(
@@ -1618,16 +1956,100 @@ class MainActivity : Activity() {
             desc = "Estimates ₹ saved across your locally stored Ride History vs a 45 km/L petrol scooter (minus ~₹0.25/km EV electricity cost). 100% on-device — no cloud login required.",
             testHint = "Enable Ride History under System, complete a short trip, then check total km and estimated savings here.",
             buttonText = "View ride savings →",
-            onClick = { showRideSavingsDialog() }
+            onClick = { showRideSavingsDialog() },
+            showDivider = false
         )
 
-        val scroll = ScrollView(this).apply { addView(container) }
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Experimental Features (Beta)")
-            .setView(scroll)
-            .setPositiveButton("Done") { _, _ -> refreshExpSummary() }
-            .setOnDismissListener { refreshExpSummary() }
-            .show()
+        val activeCount = ExperimentalPrefs.countEnabled(this)
+        showPillionSheet(
+            title = "Experimental Features",
+            subtitle = "$activeCount/6 toggles active · test & report before promotion",
+            badgeText = "BETA",
+            content = container,
+            primaryLabel = "Done",
+            onPrimary = { d ->
+                refreshExpSummary()
+                d.dismiss()
+            },
+            onDismiss = { refreshExpSummary() },
+            maxContentHeightFraction = 0.65f
+        )
+    }
+
+    private fun showVoiceAlertsSheet() {
+        val current = ExperimentalPrefs.getOverspeedKmh(this)
+        val ink = Color.parseColor(if (isDarkMode) "#F1F5F9" else "#0E141B")
+        val muted = Color.parseColor(if (isDarkMode) "#8A99AF" else "#647082")
+        val wellBg = if (isDarkMode) "#1A2331" else "#EFF2F6"
+        val accentBg = if (isDarkMode) "#1D00E5A3" else "#1A059669"
+        val accentInk = Color.parseColor(if (isDarkMode) "#3DF7BA" else "#047857")
+        val ripple = if (isDarkMode) "#24FFFFFF" else "#140E141B"
+
+        val content = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+
+        lateinit var dlg: android.app.Dialog
+        val testBtn = TextView(this).apply {
+            text = "Speak test cue now"
+            textSize = 13f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(accentInk)
+            gravity = android.view.Gravity.CENTER
+            background = makeRoundedBg(accentBg, null, 14f, ripple)
+            setPadding(dpPx(14f), dpPx(12f), dpPx(14f), dpPx(12f))
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dpPx(12f) }
+            setOnClickListener {
+                VoiceAlertManager.speakTest(this@MainActivity)
+                dlg.dismiss()
+            }
+        }
+        attachPressScale(testBtn)
+        content.addView(testBtn)
+
+        content.addView(TextView(this).apply {
+            text = "OVERSPEED WARNING THRESHOLD"
+            textSize = 10.5f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(muted)
+            letterSpacing = 0.08f
+            setPadding(dpPx(2f), 0, 0, dpPx(8f))
+        })
+
+        val speeds = listOf(50, 60, 65, 70, 80)
+        speeds.forEachIndexed { idx, spd ->
+            val selected = spd == current
+            val label = if (spd == 65) "65 km/h  (default)" else "$spd km/h"
+            val row = TextView(this).apply {
+                text = if (selected) "✓  $label" else label
+                textSize = 13f
+                setTypeface(null, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                setTextColor(if (selected) accentInk else ink)
+                background = makeRoundedBg(if (selected) accentBg else wellBg, null, 12f, ripple)
+                setPadding(dpPx(14f), dpPx(11f), dpPx(14f), dpPx(11f))
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { if (idx < speeds.lastIndex) bottomMargin = dpPx(7f) }
+                setOnClickListener {
+                    ExperimentalPrefs.setInt(this@MainActivity, ExperimentalPrefs.KEY_OVERSPEED_KMH, spd)
+                    android.widget.Toast.makeText(this@MainActivity, "Overspeed alert set to $spd km/h", android.widget.Toast.LENGTH_SHORT).show()
+                    dlg.dismiss()
+                }
+            }
+            attachPressScale(row)
+            content.addView(row)
+        }
+
+        dlg = showPillionSheet(
+            title = "Voice Alerts",
+            subtitle = "Offline Android TextToSpeech · current limit $current km/h",
+            content = content,
+            primaryLabel = "Close"
+        )
     }
 
     private fun requestAddQuickSettingsTile() {
@@ -1652,24 +2074,65 @@ class MainActivity : Activity() {
             } catch (_: Exception) {
             }
         }
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Add Quick Settings Tile")
-            .setMessage("Swipe down twice from the top of your screen → tap the pencil (Edit) button → drag 'Pillion' into your active tiles.")
-            .setPositiveButton("OK", null)
-            .show()
+        val content = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            addView(makeTonalInfoCard(
+                tag = "MANUAL SETUP",
+                bullets = listOf(
+                    "Swipe down twice from the top of your screen.",
+                    "Tap the Edit (pencil) button in Quick Settings.",
+                    "Drag 'Pillion' into your active tiles."
+                )
+            ))
+        }
+        showPillionSheet(
+            title = "Add Quick Settings Tile",
+            subtitle = "One-tap BLE scan & disconnect shortcut",
+            content = content,
+            primaryLabel = "Got it"
+        )
     }
 
     private fun showCustomBannerOrToastDialog() {
+        val ink = Color.parseColor(if (isDarkMode) "#F1F5F9" else "#0E141B")
+        val hintColor = Color.parseColor(if (isDarkMode) "#5E6E85" else "#8A94A6")
+        val wellBg = if (isDarkMode) "#1A2331" else "#EFF2F6"
+        val strokeWell = if (isDarkMode) "#263348" else "#DCE3EC"
+
+        val content = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+
         val input = EditText(this).apply {
             hint = "e.g. TEST OK, IND 142-3, ON MY WAY"
             setSingleLine(true)
-            setPadding(48, 32, 48, 24)
+            textSize = 14f
+            setTextColor(ink)
+            setHintTextColor(hintColor)
+            background = makeRoundedBg(wellBg, strokeWell, 14f)
+            setPadding(dpPx(14f), dpPx(12f), dpPx(14f), dpPx(12f))
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dpPx(10f) }
         }
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Idle Banner (t=2) & Toast (t=9)")
-            .setMessage("t=2 shows up to 11 alphanumeric chars in the Music zone. t=9 sends Ather's official toast packet (≤500B envelope).")
-            .setView(input)
-            .setPositiveButton("Send t=2") { _, _ ->
+        content.addView(input)
+
+        content.addView(makeTonalInfoCard(
+            tag = "PACKET MODES",
+            bullets = listOf(
+                "t=2 banner: up to 11 alphanumeric chars in the Music zone.",
+                "t=9 toast: Ather's official popup packet (≤500B envelope)."
+            )
+        ))
+
+        showPillionSheet(
+            title = "Banner & Toast Tester",
+            subtitle = "Test idle Music text (t=2) or official toast popups (t=9)",
+            badgeText = "BETA",
+            content = content,
+            primaryLabel = "Send t=2",
+            onPrimary = { d ->
                 val svc = AtherBleService.instance
                 val raw = input.text.toString().trim().ifEmpty { "TEST OK" }
                 if (svc == null || !AtherBleService.isScooterConnected) {
@@ -1678,55 +2141,166 @@ class MainActivity : Activity() {
                     val clean = raw.replace('.', '-').uppercase(java.util.Locale.US).replace(Regex("[^A-Z0-9\\- ]"), " ").take(11).trim().ifEmpty { "TEST OK" }
                     svc.enqueue(2, AtherBleProtocol.buildMediaData(clean, "", true, 100f, 1f))
                     android.widget.Toast.makeText(this, "Sent t=2 banner: $clean", android.widget.Toast.LENGTH_SHORT).show()
+                    d.dismiss()
                 }
-            }
-            .setNeutralButton("Send t=9 toast") { _, _ ->
+            },
+            secondaryLabel = "Send t=9",
+            onSecondary = { d ->
                 val svc = AtherBleService.instance
                 val raw = input.text.toString().trim().ifEmpty { "PILLION TEST TOAST" }
                 if (svc == null || !AtherBleService.isScooterConnected) {
                     android.widget.Toast.makeText(this, "Connect to scooter first", android.widget.Toast.LENGTH_SHORT).show()
                 } else if (svc.sendToastMessage(raw)) {
                     android.widget.Toast.makeText(this, "Sent t=9 toast!", android.widget.Toast.LENGTH_SHORT).show()
+                    d.dismiss()
                 } else {
                     android.widget.Toast.makeText(this, "Toast too long or scooter asleep", android.widget.Toast.LENGTH_SHORT).show()
                 }
-            }
-            .setNegativeButton("Restore music") { _, _ ->
+            },
+            neutralLabel = "Restore music",
+            onNeutral = { d ->
                 AtherNotificationListener.syncCurrentMedia()
+                d.dismiss()
             }
-            .show()
+        )
     }
 
     private fun showRideSavingsDialog() {
         val rides = RideHistoryStore.loadRides(this)
         val petrolPrice = ExperimentalPrefs.getPetrolPriceInr(this)
         val summary = ExperimentalPrefs.computeRideSavings(rides, petrolPrice)
-        val msg = if (summary.rideCount == 0) {
-            "No local rides recorded yet.\n\n" +
-                "Turn on Ride History under System to track rides locally on this phone. " +
-                "Baseline: 45 km/L petrol at ₹$petrolPrice/L vs ₹0.25/km EV charging."
-        } else {
-            "Rides recorded: ${summary.rideCount}\n" +
-                "Total distance: ${String.format(java.util.Locale.US, "%.1f km", summary.totalKm)}\n" +
-                "Total ride time: ${summary.totalMinutes} min\n\n" +
-                "Est. petrol cost (45 km/L @ ₹$petrolPrice/L): ₹${String.format(java.util.Locale.US, "%.0f", summary.petrolCostInr)}\n" +
-                "Est. EV cost (₹0.25/km): ₹${String.format(java.util.Locale.US, "%.0f", summary.evCostInr)}\n" +
-                "Estimated saved: ₹${String.format(java.util.Locale.US, "%.0f", summary.savedInr)}"
+        val ink = Color.parseColor(if (isDarkMode) "#F1F5F9" else "#0E141B")
+        val muted = Color.parseColor(if (isDarkMode) "#8A99AF" else "#647082")
+        val accentBg = if (isDarkMode) "#1D00E5A3" else "#1A059669"
+        val accentInk = Color.parseColor(if (isDarkMode) "#3DF7BA" else "#047857")
+        val wellBg = if (isDarkMode) "#161F2E" else "#F4F6FA"
+
+        val content = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
         }
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Local Ride Savings Insights")
-            .setMessage(msg)
-            .setPositiveButton("Close", null)
-            .setNeutralButton("Change petrol ₹/L") { _, _ ->
-                val prices = arrayOf(95, 100, 105, 110, 115)
-                android.app.AlertDialog.Builder(this)
-                    .setTitle("Petrol Price (₹/L)")
-                    .setItems(prices.map { "₹$it / L" }.toTypedArray()) { _, i ->
-                        ExperimentalPrefs.setInt(this, ExperimentalPrefs.KEY_PETROL_PRICE_INR, prices[i])
-                        showRideSavingsDialog()
-                    }
-                    .show()
+
+        if (summary.rideCount == 0) {
+            content.addView(makeTonalInfoCard(
+                tag = "NO LOCAL RIDES YET",
+                bullets = listOf(
+                    "Turn on Ride History under System to track rides locally on this phone.",
+                    "Baseline: 45 km/L petrol at ₹$petrolPrice/L vs ₹0.25/km EV charging."
+                )
+            ))
+        } else {
+            val savedBox = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                gravity = android.view.Gravity.CENTER
+                background = makeRoundedBg(accentBg, null, 16f)
+                setPadding(dpPx(16f), dpPx(14f), dpPx(16f), dpPx(14f))
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dpPx(10f) }
+
+                addView(TextView(this@MainActivity).apply {
+                    text = "ESTIMATED SAVED"
+                    textSize = 10f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(accentInk)
+                    letterSpacing = 0.08f
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = "₹${String.format(java.util.Locale.US, "%.0f", summary.savedInr)}"
+                    textSize = 28f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(accentInk)
+                })
             }
-            .show()
+            content.addView(savedBox)
+
+            val stats = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                background = makeRoundedBg(wellBg, null, 16f)
+                setPadding(dpPx(14f), dpPx(12f), dpPx(14f), dpPx(12f))
+            }
+            fun statRow(label: String, value: String, last: Boolean = false) {
+                stats.addView(android.widget.LinearLayout(this).apply {
+                    orientation = android.widget.LinearLayout.HORIZONTAL
+                    setPadding(0, 0, 0, if (last) 0 else dpPx(7f))
+                    addView(TextView(this@MainActivity).apply {
+                        text = label
+                        textSize = 12.5f
+                        setTextColor(muted)
+                        layoutParams = android.widget.LinearLayout.LayoutParams(
+                            0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                        )
+                    })
+                    addView(TextView(this@MainActivity).apply {
+                        text = value
+                        textSize = 12.5f
+                        setTypeface(null, android.graphics.Typeface.BOLD)
+                        setTextColor(ink)
+                    })
+                })
+            }
+            statRow("Rides recorded", "${summary.rideCount}")
+            statRow("Total distance", String.format(java.util.Locale.US, "%.1f km", summary.totalKm))
+            statRow("Total ride time", "${summary.totalMinutes} min")
+            statRow("Petrol est. (45 km/L @ ₹$petrolPrice/L)", "₹${String.format(java.util.Locale.US, "%.0f", summary.petrolCostInr)}")
+            statRow("EV est. (₹0.25/km)", "₹${String.format(java.util.Locale.US, "%.0f", summary.evCostInr)}", last = true)
+            content.addView(stats)
+        }
+
+        showPillionSheet(
+            title = "Ride Savings Insights",
+            subtitle = "100% on-device · based on local Ride History",
+            content = content,
+            primaryLabel = "Close",
+            neutralLabel = "Petrol ₹$petrolPrice/L",
+            onNeutral = { d ->
+                d.dismiss()
+                showPetrolPriceSheet()
+            }
+        )
+    }
+
+    private fun showPetrolPriceSheet() {
+        val current = ExperimentalPrefs.getPetrolPriceInr(this)
+        val ink = Color.parseColor(if (isDarkMode) "#F1F5F9" else "#0E141B")
+        val wellBg = if (isDarkMode) "#1A2331" else "#EFF2F6"
+        val accentBg = if (isDarkMode) "#1D00E5A3" else "#1A059669"
+        val accentInk = Color.parseColor(if (isDarkMode) "#3DF7BA" else "#047857")
+        val ripple = if (isDarkMode) "#24FFFFFF" else "#140E141B"
+
+        val content = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+        lateinit var dlg: android.app.Dialog
+        val prices = listOf(95, 100, 105, 110, 115)
+        prices.forEachIndexed { idx, p ->
+            val selected = p == current
+            val row = TextView(this).apply {
+                text = if (selected) "✓  ₹$p / L" else "₹$p / L"
+                textSize = 13.5f
+                setTypeface(null, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                setTextColor(if (selected) accentInk else ink)
+                background = makeRoundedBg(if (selected) accentBg else wellBg, null, 12f, ripple)
+                setPadding(dpPx(14f), dpPx(11f), dpPx(14f), dpPx(11f))
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { if (idx < prices.lastIndex) bottomMargin = dpPx(7f) }
+                setOnClickListener {
+                    ExperimentalPrefs.setInt(this@MainActivity, ExperimentalPrefs.KEY_PETROL_PRICE_INR, p)
+                    dlg.dismiss()
+                    showRideSavingsDialog()
+                }
+            }
+            attachPressScale(row)
+            content.addView(row)
+        }
+
+        dlg = showPillionSheet(
+            title = "Petrol Price",
+            subtitle = "Used for local EV vs petrol comparison",
+            content = content,
+            primaryLabel = "Cancel"
+        )
     }
 }
